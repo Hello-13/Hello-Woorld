@@ -9,13 +9,6 @@ export default defineConfig({
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,
-    rollupOptions: {
-      // A second page: the Academic hub (academic-hub/index.html), served at ./academic-hub/.
-      input: {
-        main: 'index.html',
-        hub: 'academic-hub/index.html',
-      },
-    },
   },
   test: {
     include: ['src/**/*.test.ts'],

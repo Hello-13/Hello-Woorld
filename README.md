@@ -81,19 +81,3 @@ A guitar practice widget for my dashboard: tuner, chord of the day, metronome an
 ## Chem Bench
 
 [`chemistry-labs/`](chemistry-labs/) has interactive labs for every chapter of my chemistry course (Ch 2–19), plus a periodic table, flashcards and a test mode. Open `chemistry-labs/index.html` in a browser.
-
----
-
-## Academic hub
-
-[`academic-hub/`](academic-hub/index.html) is a phone-first school planner in one HTML file, with five tabs:
-
-- **Today**: your next class with a countdown, what's due this week (overdue tasks in pink), today's focus minutes and your GPA.
-- **Tasks**: assignments, exams, readings and projects, with due dates and times, course filters and search. Tick a task off and you can undo it.
-- **Week**: your weekly timetable, day by day. A class that meets on several days (Mon/Wed/Fri) is added in one go.
-- **Grades**: courses with weighted assessments, your current percentage and letter, a credit-weighted GPA, and the score you need on the rest of the course to hit your target.
-- **Focus**: a pomodoro timer that logs study minutes per course, with a 7-day chart.
-
-Settings has a daily focus goal, timer lengths, an example term to try, and a copy-and-paste backup and restore.
-
-It's part of the site build, so on GitHub Pages it lives at `https://hello-13.github.io/Hello-Woorld/academic-hub/`. Open it on your phone and choose *Add to Home Screen*. There it saves to the phone's browser. Opened as a claude.ai artifact, it saves to your Claude account, so your term follows you between devices.
