@@ -22,6 +22,9 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (req.mode === 'navigate') {
+    // Only String Theory's own page: other pages on the site (e.g. academic-hub/) are left to the network.
+    const root = new URL('./', self.registration.scope).pathname;
+    if (url.pathname !== root && url.pathname !== root + 'index.html') return;
     event.respondWith(
       fetch(req)
         .then((res) => {
