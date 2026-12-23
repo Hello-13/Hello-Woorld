@@ -749,3 +749,30 @@ test('nothing stands proud of the skin behind the canopy: the fuel-cooler exhaus
     assert.ok(worst < 0.012, `${part.userData.part.name}: ${(worst * 100).toFixed(1)} cm above the skin (louvres must be flush)`);
   }
 });
+
+test('exploded view: every part has a staged track, mirrored left to right, and the skeleton is the datum', { skip: !three && 'three.js is not installed for node' }, async () => {
+  const { buildFighter } = await import('../src/models/fighter.js');
+  const { explodeOffset } = await import('../src/engine/assembly.js');
+  const v = buildFighter(), at = (p, t) => explodeOffset(p.userData.part, t, new three.Vector3());
+  const part = (n) => { const p = v.parts.find((q) => q.name === n); assert.ok(p, `part ${n}`); return p; };
+  for (const p of v.parts) {
+    assert.ok(Array.isArray(p.userData.part.track), `${p.name} has a track`);
+    assert.ok(at(p, 0).length() < 1e-9, `${p.name} starts in place`);
+    assert.ok(at(p, 1).length() < 22, `${p.name} stays in the scene`);
+    const L = p.name.replace('(right)', '(left)');
+    if (L !== p.name) { const q = v.parts.find((r) => r.name === L); if (q) { const a = at(p, 0.7), b = at(q, 0.7); assert.ok(Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z + b.z) < 1e-6, `${p.name} mirrors ${L}`); } }
+  }
+  assert.ok(at(part('Mid-fuselage titanium bulkheads'), 1).length() < 1e-9, 'the titanium bulkheads never move');
+  // an engine change: the engine leaves downward through its bay door before it goes aft
+  const e = at(part('F119 HP compressor (right)'), 0.32);
+  assert.ok(e.y < -1 && e.x > -1.5, 'the engine drops first');
+  // front to back along the shaft, the modules keep their order with clear space between them
+  const order = ['variable inlet guide vanes', 'fan', 'HP compressor', 'annular combustor', 'HP turbine', 'LP turbine', 'augmentor'].map((n) => at(part(`F119 ${n} (right)`), 1).x);
+  for (let i = 1; i < order.length; i++) assert.ok(order[i] < order[i - 1] - 0.3, 'engine modules part in order');
+  for (const [name] of v.apart.captions) part(name);
+  // the radar: the published module count, at half-wavelength spacing for X band
+  const { elementGrid, ELEMENTS } = await import('../src/models/f22/radar.js');
+  const g = elementGrid();
+  assert.equal(ELEMENTS, 1956); assert.equal(g.pts.length, 1956);
+  close(g.pitch, 0.0157, 0.0015, 'element pitch m');
+});

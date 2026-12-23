@@ -116,6 +116,32 @@ figures), `sources`, `root`, `parts`, `view: { dir, fill }`, `displaySize`, `the
 lifting surfaces carrying the `chord` attribute from `wingPanel`). Keep every method the
 vehicle's lab, tour and the app already call on it.
 
+## Detail: the kit and the refit pass
+
+Insides are seen on their own in the exploded view, so a unit has to stand up by itself. `engine/kit.js`
+holds the hardware vocabulary: `new Kit(materials)` collects geometry per material under a transform stack
+(`k.at(x, y, z, rot, fn)`) and returns one merged mesh per material, so detail costs triangles, not draw
+calls. It offers chamfered boxes, solids of revolution with crisp creases (`turned`, `turnedArc`), airfoil
+lofts and blade rows (`airfoil`, `around`), pocketed plates, bolts, connectors, fins, handles and a whole
+line-replaceable unit (`k.lru`).
+
+`refit(part, materials, build, { round })` rebuilds units first laid out as plain boxes and cylinders: it
+splits a part into its connected pieces, and for each axis-aligned block or drum calls the recipe with that
+piece's own measured envelope, so nothing moves and nothing new collides. The F-22A's recipes are in
+`models/f22/refits.js`. `rightSideOut(part)` turns closed pieces that are wound inside out.
+
+`contourBulkhead` (`f22/util.js`) machines a bulkhead from the space available: give it the clear distance
+to everything it must miss at a station, and it contours that field and draws the web, caps and ribs.
+
+## The exploded view
+
+A part may carry a `track`, a list of moves `[t0, t1, x, y, z]`, each easing in over its own window of the
+slider (`engine/assembly.js`); without one it slides along its `explode` vector. The F-22A's are assigned by
+name in `models/f22/explode.js`. Tell the story of taking the machine apart: covers first, the structure as
+the datum, systems in layers, engines out and then split along their shaft. A vehicle's `apart` holds the
+camera direction for the open view and the captions; `inside` names the parts nothing can see while it is
+whole, which are then not drawn. `X` or the play button runs the sequence.
+
 ## The open-sky look (in flight)
 
 `engine/skyvol.js` draws the flight backdrop as a real place: a spherical Earth with an ocean at
