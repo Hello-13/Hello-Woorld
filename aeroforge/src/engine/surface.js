@@ -457,7 +457,7 @@ function closeUpDetail(normalMap, hgt, detail) {
  * variation; A: tone variation, both centred on 0.5). Only fine features (a few texels to a few dozen), so it
  * tiles without a visible pattern and its mip chain fades to flat.
  */
-const microDetail = (kind) => once(`micro.${kind}`, () => {
+export const microDetail = (kind) => once(`micro.${kind}`, () => {
   const N = 1024, out = new Uint8Array(N * N * 4);
   let hgt, slope;
   if (kind === 'foil') {

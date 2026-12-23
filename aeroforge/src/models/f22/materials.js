@@ -2,78 +2,50 @@
 
 import * as THREE from 'three';
 import { M, SKIN } from '../../engine/materials.js';
-import { decalTexture, fbm } from '../../engine/surface.js';
+import { decalTexture } from '../../engine/surface.js';
+import { raptorSkin } from './finish.js';
 
 const cache = new Map();
 const once = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
 const std = (k, p) => once(k, () => new THREE.MeshStandardMaterial(p));
 
-/** Faint paint maps (shared by the fuselage and wing materials): albedo tone within ±2.5 % and roughness 0.55–0.66
- *  over metre-scale patches, so broad surfaces are not perfectly uniform; no seams, fasteners or mottling. */
-const raptorPaint = () => once('f22.paintMaps', () => {
-  const N = 256;
-  const toCanvas = (f, fn) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = N;
-    const ctx = c.getContext('2d');
-    const img = ctx.createImageData(N, N);
-    for (let i = 0; i < f.length; i++) {
-      const v = Math.max(0, Math.min(255, fn(f[i]) * 255));
-      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
-      img.data[i * 4 + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    return c;
-  };
-  const tex = (c, srgb) => {
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = 8;
-    return t;
-  };
-  const tone = fbm(N, { seed: 71, octaves: 3, base: 2, gain: 0.45 });
-  const sheen = fbm(N, { seed: 83, octaves: 3, base: 3, gain: 0.5 });
-  return { map: tex(toCanvas(tone, (v) => 0.95 + 0.05 * v), true), roughnessMap: tex(toCanvas(sheen, (v) => 0.55 + 0.11 * v), false) };
-});
-/** The coating: matte, a little metallic sheen from the paint's pigment, no clearcoat. */
-const paint = (color, repeat) => {
-  const set = raptorPaint();
-  const map = set.map.clone(), roughnessMap = set.roughnessMap.clone();
-  for (const t of [map, roughnessMap]) { t.repeat.set(repeat, repeat); t.needsUpdate = true; }
-  return new THREE.MeshPhysicalMaterial({ color, map, roughnessMap, roughness: 1, metalness: 0.14, clearcoat: 0, specularIntensity: 0.55, envMapIntensity: 1.0 });
-};
+/** Perforated hot-section panel, 0.5 m tile. */
+function hotPanel(key, base, light, dark, slant) {
+  const tex = decalTexture(`f22.hot.${key}`, 1024, 1024, (c, w, h) => {
+    c.fillStyle = base; c.fillRect(0, 0, w, h);
+    // streaks along the gas flow (x), soft and tileable
+    for (let i = 0; i < 26; i++) { const y = ((i * 0.618) % 1) * h, t = h * (0.012 + 0.03 * ((i * 0.37) % 1)); c.globalAlpha = 0.16; c.fillStyle = i % 2 ? light : dark; c.fillRect(0, y - t / 2, w, t); }
+    c.globalAlpha = 1; c.fillStyle = '#1d1815';
+    const n = 40, p = w / n;                                     // 12.5 mm pitch, 3 mm holes
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = (i + (slant ? (j % 8) / 8 : (j % 2) / 2)) * p, y = (j + 0.5) * p; for (const o of [0, -w]) { c.beginPath(); c.arc(x + o, y, p * 0.12, 0, Math.PI * 2); c.fill(); } }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 2); tex.anisotropy = 16;
+  return new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.6, roughness: 0.62, metalness: 0.45, side: THREE.DoubleSide });
+}
 
 export const F = {
-  // F-22 low-observable coating: medium "haze" grey (FS 36170 class), low-gloss matte. The jet's own map set
-  // (raptorPaint below) carries only a faint large-scale tone and sheen variation: the coating is taped and sealed
-  // smooth, so the panels that show are the modelled doors and panels themselves, not a generic repeating tile.
-  // panel lines, fasteners and tone from the shared stealth skin maps, in the lighter haze grey
-  skin: () => once('f22.skin', () => { const m = SKIN.stealth().clone(); m.color.set(0x6e767d); m.metalness = 0.18; m.clearcoat = 0.12; m.clearcoatRoughness = 0.45; return m; }),
-  // the wing: the same paint, tiled on its own (its skins are a few large composite panels; the hinge lines of the
-  // leading-edge flap, flaperon and aileron and the saw-tooth access doors are modelled)
-  wing: () => once('f22.wing', () => {
-    const m = SKIN.stealth().clone();
-    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap']) {
-      if (!m[k]) continue;
-      const t = m[k].clone();
-      t.repeat.set(1 / 2.2, 1 / 2.2);
-      t.needsUpdate = true;
-      m[k] = t;
-    }
-    m.normalScale.set(0.5, 0.5); m.color.set(0x6b737a); m.metalness = 0.18; m.clearcoat = 0.12; m.clearcoatRoughness = 0.45;
-    return m;
-  }),
+  // the low-observable coating: two greys, treated edges and every seam come from one atlas (f22/finish.js)
+  skin: () => once('f22.skin', () => raptorSkin()),
+  wing: () => once('f22.wing', () => raptorSkin()),
+  fin: () => once('f22.fin', () => raptorSkin({ fin: true })),
   /**
    * One-piece canopy: polycarbonate with a gold-tinted indium-tin-oxide film. Roughness is held
    * above ~0.1 on both lobes so the large curved bubble carries broad, steady highlights.
    */
   canopy: () => once('f22.canopy', () => new THREE.MeshPhysicalMaterial({
-    color: 0x9a7a3e, metalness: 0.45, roughness: 0.12,
-    clearcoat: 1, clearcoatRoughness: 0.1,
-    specularIntensity: 0.9, specularColor: new THREE.Color(0xffe2a8),
-    transparent: true, opacity: 0.82, envMapIntensity: 1.0, side: THREE.FrontSide,
+    // seen through, the film dims the cockpit to a warm smoke; by reflection it is a weak gold mirror that turns to
+    // plain glass at the edges. The reflection is added at full strength over the dimmed view (not scaled by opacity).
+    color: 0x6b4c1c, metalness: 1, roughness: 0.07, clearcoat: 0.55, clearcoatRoughness: 0.05,
+    transparent: true, opacity: 0.42, envMapIntensity: 1.15, side: THREE.FrontSide, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   })),
+  // flush apertures: radio-transparent covers left in their own tan finish, as they show in photographs
+  aperture: () => std('f22.aperture', { color: 0x8d8272, roughness: 0.6, metalness: 0.05 }),
+  /** Nozzle flap inner faces: heat-stained ceramic-coated panels with slanting rows of cooling holes (metric UVs). */
+  nozzleHot: () => once('f22.nozzleHot', () => hotPanel('hot', '#6a5c4e', '#8c7861', '#4a3f36', 25)),
+  /** Nozzle side walls: paler panels with close, level rows of cooling holes. */
+  nozzleWall: () => once('f22.nozzleWall', () => hotPanel('wall', '#93897c', '#a39a8c', '#77695a', 0)),
+
   canopyFrame: () => std('f22.canopyFrame', { color: 0x3c4147, roughness: 0.55, metalness: 0.35 }),
   duct: () => std('f22.duct', { color: 0x3a3f45, roughness: 0.8, metalness: 0.15, side: THREE.DoubleSide }),
   ductDark: () => std('f22.ductDark', { color: 0x15181b, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide }),
@@ -152,10 +124,7 @@ export const F = {
   nozzleIn: () => std('f22.nozzleIn', { color: 0x3a302c, roughness: 0.5, metalness: 0.85, side: THREE.DoubleSide }),
   // flush doors and panels sit a couple of millimetres proud of the skin they cover: a small polygon
   // offset keeps their saw-tooth edges from flickering against it
-  // (a shade lighter than the surrounding skin: the doors' sealed, re-coated edges give the real jet its faint panel
-  // pattern, so the panel tone follows real doors rather than a generic tile)
-  door: () => once('f22.door', () => { const m = F.skin().clone(); m.color.set(0x71797f); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; return m; }),
-  doorWing: () => once('f22.doorWing', () => { const m = F.wing().clone(); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; return m; }),
+  door: () => once('f22.door', () => raptorSkin({ offset: 2 })),
   // isogrid: integrally machined triangular stiffening on the aft-boom panels (≈ 0.1 m pockets, estimate)
   isogrid: () => once('f22.isogrid', () => {
     const tex = decalTexture('f22.isogrid', 256, 222, (c, w, h) => {

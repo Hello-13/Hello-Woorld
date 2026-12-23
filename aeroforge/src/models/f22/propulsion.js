@@ -17,6 +17,15 @@ const SM = FR.M;              // fuselage station map (FR.M; the name M is the s
 
 const mirrorPts = (ring) => ring.map((p) => [p[0], p[1], -p[2]]).reverse();
 
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+/** Metric UVs laid flat on the plan view (or the side view), so a panel texture runs true along the flow. */
+function planUV(g, side = false) {
+  const P = g.attributes.position, uv = new Float32Array(P.count * 2);
+  for (let i = 0; i < P.count; i++) { uv[i * 2] = -P.getX(i); uv[i * 2 + 1] = side ? P.getY(i) : P.getZ(i); }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 export function buildPropulsion(ctx) {
   const { P, anim } = ctx;
   const D = FR.ductRings();
@@ -259,13 +268,13 @@ export function buildPropulsion(ctx) {
     {
       const sx = (s) => X(s);
       const NW = 0.5;                       // half width between the sidewalls
-      const S_EXIT = EM(18.52), S_THR = EM(17.96), S_CONV = EM(17.72), S_EXT = FR.S_BE;
+      const S_EXIT = EM(18.52), S_THR = EM(17.74), S_CONV = EM(17.5), S_EXT = FR.S_BE;
       // fixed: transition duct (round → rectangular) and sidewalls
       const tr = [];
       // (its top kept 2 cm under the aft deck, which slopes down over the nozzles)
-      for (const [s, k, w, h] of [[EM(17.22), 2, 0.99, 0.99], [EM(17.4), 2.6, 0.99, 0.94], [EM(17.55), 3.6, 0.98, 0.8], [S_CONV, 6, 0.96, 0.66]]) tr.push(FR.superRing(sx(s), zc, yc, w, h, 28, k).map(([x, y, z]) => [x, Math.min(y, FR.topAt(FR.SN - x, Math.abs(z)) - 0.02), z]));
+      for (const [s, k, w, h] of [[EM(17.18), 2, 0.99, 0.99], [EM(17.28), 2.6, 0.99, 0.94], [EM(17.4), 3.6, 0.98, 0.8], [S_CONV, 6, 0.96, 0.66]]) tr.push(FR.superRing(sx(s), zc, yc, w, h, 28, k).map(([x, y, z]) => [x, Math.min(y, FR.topAt(FR.SN - x, Math.abs(z)) - 0.02), z]));
       const trans = FR.gridSurface(tr, { closed: true, uv: 'n' });
-      const walls = [];
+      const walls = [], seals = [];
       const w0 = EM(17.5), w1 = EM(18.45);
       for (const dz of [-NW, NW]) {
         const grid = [];
@@ -273,24 +282,32 @@ export function buildPropulsion(ctx) {
           const t = (s - w0) / (w1 - w0);
           // (the bottom mirrors the top about the nozzle's axis, so it stays inside the lower external flap too)
           const top = Math.min(yc + lerp(0.58, 0.32, t), FR.topAt(s, Math.abs(zc + dz)) - 0.02), bot = Math.max(yc + lerp(-0.58, -0.31, t), 2 * yc - top);
-          grid.push([[sx(s), top, zc + dz], [sx(s), bot, zc + dz]]);
+          // (the wall ends in a notch at mid-height, where the beak beside the nozzle begins)
+          grid.push([0, 0.25, 0.5, 0.75, 1].map((v) => [sx(s - 0.3 * t * (1 - Math.abs(2 * v - 1))), lerp(top, bot, v), zc + dz]));
         }
+        const e = grid[grid.length - 1], q = e.map((p) => [FR.SN - p[0] + 0.004, p[1], p[2] - Math.sign(dz) * 0.018]);
+        seals.push(FR.pipe([q[0], q[1], q[2]], 0.009, 6, 4), FR.pipe([q[2], q[3], q[4]], 0.009, 6, 4));
         walls.push(slab(grid, () => [0, 0, dz > 0 ? -0.04 : 0.04], new THREE.Vector3(0, 0, Math.sign(dz))));
       }
       // fixed convergent flaps set the throat; the divergent (vectoring) flaps swing about the throat;
-      // the external flaps hinge at their front edges and follow. Trailing edges are saw-toothed.
+      // the external flaps hinge at their front edges and follow.
       const fw = NW - 0.04;
       const flapPts = (sgn, s0, s1, y0, y1, cut) => toothedGrid((s, u) => [sx(s), yc + sgn * lerp(y0, y1, (s - s0) / (s1 - s0)), zc + lerp(-fw, fw, u)],
         cut ? [s0, lerp(s0, s1, 0.33), lerp(s0, s1, 0.66), s1] : [s0, s1], { width: 2 * fw, fore: false, aft: cut, cut: true });
       const conv = (sgn) => slab(flapPts(sgn, S_CONV, S_THR, 0.32, 0.21, false), () => [0, sgn * 0.035, 0]);
-      const div = (sgn) => slab(flapPts(sgn, S_THR, S_EXIT, 0.21, 0.25, true), () => [0, sgn * 0.035, 0]);
+      // Each flap ends in one large chevron, its edges swept like the planform's, not in a row of small teeth
+      // (photographs of the jet from behind). TE(u): station of the trailing edge across the flap
+      const TE = (u, tip = S_EXIT + 0.1) => tip - 0.86 * NW * Math.abs(2 * u - 1);
+      const US = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1], TS = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1];
+      const divY = (s) => lerp(0.21, 0.262, (s - S_THR) / (S_EXIT - S_THR));
+      const div = (sgn) => { const g = slab(TS.map((t) => US.map((u) => { const s = lerp(S_THR, TE(u, S_EXIT + 0.075), t); return [sx(s), yc + sgn * divY(s), zc + lerp(-fw, fw, u)]; })), (p) => [0, sgn * lerp(0.05, 0.02, clamp01((FR.SN - p[0] - S_THR) / 0.9)), 0], new THREE.Vector3(0, -sgn, 0)); return planUV(g); };
       const throat = new THREE.Vector3(sx(S_THR), yc, zc);
       const pivot = new THREE.Group();
       pivot.position.copy(throat);
       const inner = new THREE.Group();
       inner.position.copy(throat).multiplyScalar(-1);
       pivot.add(inner);
-      inner.add(mesh(merge([div(1), div(-1)]), F.nozzleIn()));
+      inner.add(mesh(merge([div(1), div(-1)]), F.nozzleHot()));
       // plume (effect)
       const pm = plumeMaterial({ core: 0xfff3d6, outer: 0xff6a20, diamonds: 1.2 });
       const plume = plumeMesh(0.3, 0.12, 6.5, pm);
@@ -314,11 +331,11 @@ export function buildPropulsion(ctx) {
         const g = new THREE.Group();
         g.position.copy(front).multiplyScalar(-1);
         p.add(g);
-        const grid = toothedGrid((s, u) => {
-          const t = (s - S_EXT) / (S_EXIT - S_EXT), z = zc + lerp(-NW - 0.01, NW + 0.01, u);
+        const grid = TS.map((k) => US.map((u) => {
+          const s = lerp(S_EXT, TE(u), k), t = (s - S_EXT) / (S_EXIT - S_EXT), z = zc + lerp(-NW - 0.002, NW + 0.002, u);
           return [sx(s), lerp(yLE(z), yTE, t) + sgn * 0.035 * Math.sin(Math.PI * Math.min(1, t)) * t, z];
-        }, [0, 1, 2, 3, 4, 5, 6].map((k) => lerp(S_EXT, S_EXIT, k / 6)), { width: 2 * NW + 0.02, fore: false, cut: true });
-        g.add(mesh(slab(grid, () => [0, -sgn * 0.035, 0], new THREE.Vector3(0, sgn, 0)), F.wing()));
+        }));
+        g.add(mesh(slab(grid, (p, r) => [0, -sgn * lerp(0.035, 0.014, r / (TS.length - 1)), 0], new THREE.Vector3(0, sgn, 0)), F.wing()));
         return p;
       };
       const extU = ext(1), extL = ext(-1);
@@ -327,7 +344,7 @@ export function buildPropulsion(ctx) {
         system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) and nickel alloy, ceramic-coated hot walls', mass: 170,
         explode: [-2.2, 0.75, 0.85 * side],
         desc: 'The fixed part of the 2-D nozzle: a transition duct that turns the round augmentor exit into a rectangle, and flat sidewalls 1.0 m apart that carry the flap hinges. The nozzle ends between the tail booms, which, with the flat sides and the rectangular exit, shield the hot turbine from view.',
-      }, [mesh(trans, F.nozzleIn()), mesh(merge(walls), F.nozzle())]);
+      }, [mesh(trans, F.nozzleIn()), mesh(planUV(merge(walls), true), F.nozzleWall()), mesh(merge(seals), F.black())]);
       tp.userData.part.thermalRole = 'nozzle';
       const cv = P(`Nozzle convergent flaps (${R})`, {
         system: 'Propulsion', material: 'Cooled nickel-alloy flaps', mass: 70,
@@ -336,15 +353,15 @@ export function buildPropulsion(ctx) {
       }, mesh(merge([conv(1), conv(-1)]), F.nozzleIn()));
       cv.userData.part.thermalRole = 'nozzle';
       const dv = P(`Nozzle divergent (vectoring) flaps (${R})`, {
-        system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) and nickel flaps, saw-tooth trailing edges', mass: 150,
+        system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) and nickel flaps, chevron trailing edges', mass: 150,
         explode: [-3.1, 0.3, 0.85 * side], callout: side > 0, anchor: [X(S_EXIT - 0.2), yc + 0.27, zc],
         desc: 'Two wedge-shaped divergent flaps let the supersonic jet expand after the throat, and swing it ±20° in pitch to give pitch control even when the tail has too little airflow to bite. They also flatten the plume so it mixes and cools faster, cutting the infrared signature.',
       }, pivot);
       dv.userData.part.thermalRole = 'nozzle';
       const ex = P(`Nozzle external flaps (${R})`, {
-        system: 'Propulsion', material: 'Composite / titanium outer flaps, saw-tooth trailing edges', mass: 60,
+        system: 'Propulsion', material: 'Composite / titanium outer flaps, chevron trailing edges', mass: 60,
         explode: [-2.8, 0.95, 1.05 * side],
-        desc: 'The long outer flaps above and below hinge at their front edges, where the aft deck and the belly end, and follow the divergent flaps, keeping the outer mould line smooth; their serrated trailing edges match the planform angles.',
+        desc: 'The long outer flaps above and below hinge at their front edges, where the aft deck and the belly end, and follow the divergent flaps, keeping the outer mould line smooth; each trailing edge is one large chevron whose sides match the planform angles.',
       }, [extU, extL]);
       ex.userData.part.thermalRole = 'nozzle';
       // nozzle actuators: two above and two below, between the convergent flaps and the external flaps,

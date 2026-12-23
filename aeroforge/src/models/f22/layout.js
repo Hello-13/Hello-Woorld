@@ -847,7 +847,7 @@ export function ringB(s) {
 export const BOOM = { zIn: 1.16, sEnd0: 17.35, sEnd1: 18.08, zEnd: 2.0 };
 /** Inner edge of the boom at station s (the 43° aft cut moves it outboard behind sEnd0). */
 export const boomInner = (s) => BOOM.zIn + Math.max(0, s - BOOM.sEnd0) * ((BOOM.zEnd - BOOM.zIn) / (BOOM.sEnd1 - BOOM.sEnd0));
-export const STINGER = { half: 0.14, s1: 17.5 };
+export const STINGER = { half: 0.152, s1: 17.5 };
 
 // ------------------------------------------------------------------ caret inlet cowl
 // Lip corners [z, y, s]: inner-top (the chine), outer-top, outer-bottom, inner-bottom (NAWDC top / bottom / front

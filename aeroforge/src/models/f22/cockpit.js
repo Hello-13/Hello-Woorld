@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mesh } from '../../engine/assembly.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { merge } from './util.js';
+import { merge, slab } from './util.js';
 import { buildInterior } from './cockpitInterior.js';
 import { buildSeat, TILT as SEAT_TILT } from './seat.js';
 
@@ -147,17 +147,22 @@ export function buildCockpit(ctx) {
     for (const side of [1, -1]) {
       const pts = [];
       for (let s = FR.CANOPY_S0 + 0.06; s <= FR.CANOPY_S1 - 0.04; s += 0.12) pts.push([s, FR.upperA(s, FR.sillW(s)) - 0.005, side * (FR.sillW(s) + 0.012)]);
-      g.push(FR.pipe(pts, 0.022, 6, 60));
+      g.push(FR.pipe(pts, 0.007, 6, 60));            // black weather seal between the glass and the frame
       // inflatable seal along the inside of the sill
       const seal = [];
       for (let s = FR.HOLE_S0 + 0.05; s <= FR.HOLE_S1 - 0.05; s += 0.15) seal.push([s, FR.upperA(s, FR.sillW(s)) - 0.03, side * (FR.sillW(s) - 0.03)]);
       g.push(FR.pipe(seal, 0.012, 5, 40));
     }
+    // the frame itself: a flat painted band about 7 cm wide round the transparency, flush with the skin
+    const band = [1, -1].map((side) => slab([...Array(61).keys()].map((i) => {
+      const s = FR.CANOPY_S0 - 0.02 + (FR.CANOPY_S1 - FR.CANOPY_S0 + 0.04) * (0.5 - 0.5 * Math.cos((Math.PI * i) / 60)), w = FR.sillW(s);
+      return [0, 0.35, 0.7, 1].map((u) => { const z = w - 0.004 + 0.072 * u; return [X(s), FR.upperA(s, z) + 0.004 * (1 - 0.6 * u), side * z]; });
+    }), () => [0, -0.014, 0], new THREE.Vector3(0, 1, 0)));
     P('Canopy sill frame & seals', {
       system: 'Crew systems', material: 'Titanium sill frame, inflatable pressure seal', mass: 45,
       explode: [0, 3.4, 0],
       desc: 'The transparency is bonded into a low sill frame with no bow frame across the pilot\'s view. When the canopy locks, a seal inflates against the sill to hold cockpit pressure; for ejection the whole canopy and frame are jettisoned by rocket motors.',
-    }, mesh(merge(g), F.canopyFrame()));
+    }, [mesh(merge(g), F.canopyFrame()), mesh(merge(band), F.door())]);
     P = (n, i, o) => P0(n, i, o, blk);       // from here on: the cockpit block
     const a = [];
     a.push(FR.pipe([[6.62, 0.2, 0], [6.8, 0.58, 0]], 0.035, 8, 4));

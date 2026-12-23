@@ -20,6 +20,7 @@ import { buildWeapons } from './f22/weapons.js';
 import { buildGear } from './f22/gear.js';
 import { buildCockpit } from './f22/cockpit.js';
 import { buildAccess } from './f22/access.js';
+import { applyFinish } from './f22/finish.js';
 import { refitAll } from './f22/refits.js';
 import { choreograph, APART, INSIDE } from './f22/explode.js';
 import { buildThermal } from './f22/thermal.js';
@@ -30,22 +31,19 @@ const clamp = FR.clamp;
 const smooth = FR.smooth;
 
 /** Low-visibility USAF national insignia (star and bar, outline only). */
-const usafInsignia = (ink = 'rgba(36,41,46,0.9)') => decalTexture(`f22.usaf.${ink}`, 512, 256, (ctx, w, h) => {
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 9;
-  const cx = w / 2, cy = h / 2, R = h * 0.38;
-  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath();
-  for (let k = 0; k < 10; k++) {
-    const a = -Math.PI / 2 + (k * Math.PI) / 5;
-    const r = k % 2 ? R * 0.38 : R;
-    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-    if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+const usafInsignia = (ink = 'rgba(150,156,160,0.95)') => decalTexture(`f22.usaf.${ink}`, 512, 256, (ctx, w, h) => {
+  // low-visibility form in one ink: a disc with the star left clear (its points on the disc's edge), a bar each side
+  // whose top edge lines up with the star's arms, and an outline round the whole
+  const cx = w / 2, cy = h / 2, R = h * 0.4, star = () => { for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? R * 0.382 : R, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.closePath(); };
+  ctx.fillStyle = ink; ctx.strokeStyle = ink;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); star(); ctx.fill('evenodd');
+  // bars: R long, R/2 deep, the upper edge level with the star's horizontal arms, each with its middle stripe
+  const y0 = cy - R * 0.309, bh = R * 0.5, t = R / 8;
+  for (const d of [-1, 1]) {
+    const x0 = cx + d * R * 0.97, x1 = cx + d * R * 2;
+    ctx.fillRect(Math.min(x0, x1), y0, Math.abs(x1 - x0), t * 0.62); ctx.fillRect(Math.min(x0, x1), y0 + bh - t * 0.62, Math.abs(x1 - x0), t * 0.62);
+    ctx.fillRect(d > 0 ? x1 - t * 0.62 : x1, y0, t * 0.62, bh); ctx.fillRect(Math.min(x0, x1), y0 + bh / 2 - t * 0.6, Math.abs(x1 - x0), t * 1.2);
   }
-  ctx.closePath(); ctx.stroke();
-  const bh = R * 0.42;
-  ctx.strokeRect(cx + R * 0.82, cy - bh / 2 + R * 0.12, R * 1.15, bh);
-  ctx.strokeRect(cx - R * 0.82 - R * 1.15, cy - bh / 2 + R * 0.12, R * 1.15, bh);
 });
 
 /**
@@ -102,6 +100,7 @@ export function buildFighter() {
   buildWiring(ctx);
   buildAccess(ctx);
   refitAll(A.parts);             // the boxed equipment becomes real units, each inside its own envelope (f22/refits.js)
+  applyFinish(attitude, A.parts);        // paint, sealant bands, seams and fasteners over every outer skin (f22/finish.js)
   choreograph(A.parts);          // the order and paths of the exploded view (f22/explode.js)
 
   // ------------------------------------------------------------------ markings (projected decals)

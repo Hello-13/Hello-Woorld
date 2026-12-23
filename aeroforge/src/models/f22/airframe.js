@@ -3,6 +3,7 @@
 // canted vertical tails and every wing/tail control surface with its actuators.
 
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
@@ -418,17 +419,20 @@ export function buildAirframe(ctx) {
   }
   const ST = FR.STINGER;
   const stg = [];
-  for (let s = FR.S_BE; s <= ST.s1 + 1e-6; s += 0.25) {
-    const t = (s - FR.S_BE) / (ST.s1 - FR.S_BE);
-    const top = FR.mono([[FR.S_BE, FR.bHT(FR.S_BE) - 0.04], [16.0, 0.27], [16.5, 0.15], [17.0, 0.045], [ST.s1, 0.02]], s), bot = Math.max(-FR.bD(s), -FR.bD(FR.S_BE));
-    const hw = ST.half * (1 - 0.85 * smooth(0.82, 1, t)), hh = (top - bot) * (1 - 0.75 * smooth(0.82, 1, t));
-    stg.push(FR.superRing(X(s), 0, (top + bot) / 2, 2 * hw, hh, 16, 3.4));
+  // a faceted beak, as on the jet: flat top and bottom, upright sides whose upper and lower thirds lean in, tapering in
+  // plan and in depth to a small blunt tip behind the nozzles
+  const stTop = (s) => FR.mono([[FR.S_BE, FR.bHT(FR.S_BE) - 0.004], [15.6, 0.34], [16.2, 0.2], [16.6, 0.105], [17.0, 0.02], [ST.s1, -0.09]], s);
+  const stBot = (s) => (s < 16.4 ? Math.max(-FR.bD(s), -FR.bD(FR.S_BE)) : lerp(Math.max(-FR.bD(16.4), -FR.bD(FR.S_BE)), -0.15, smooth(16.4, ST.s1 + 0.25, s) / smooth(16.4, ST.s1 + 0.25, ST.s1)));
+  for (const s of [FR.S_BE, 15.3, 15.6, 15.9, 16.2, 16.4, 16.6, 16.8, 17.0, 17.25, ST.s1]) {
+    const w = ST.half * (s < 16.4 ? 1 : lerp(1, 0.14, (s - 16.4) / (ST.s1 - 16.4))), y1 = stTop(s), y0 = stBot(s), h = y1 - y0;
+    const half = [[0.72 * w, y1], [w, y1 - 0.2 * h], [w, y0 + 0.34 * h], [0.62 * w, y0]];
+    stg.push([[0, y1], ...half, [0, y0], ...half.map(([z, y]) => [-z, y]).reverse()].map(([z, y]) => [X(s), y, z]));
   }
   P('Aft fuselage lower skin', {
     system: 'Skin & fairings', skin: true, material: 'Titanium panels (hot structure beside the nozzles)',
     mass: 210, explode: [-0.6, -1.3, 0],
     desc: 'The underside of the engine bays, the two tail booms that run aft beside the nozzles to the stabilators, and the stinger between the nozzles that houses the arresting hook. The nozzles end inside the booms, which shield them from the side. Titanium is used where exhaust heat would soften aluminium or composites; the two large engine-change doors are cut into the underside.',
-  }, [mesh(merge([FR.gridSurface(rAft, { closed: true, keep: keepB(stAft, false) }), ...booms, FR.gridSurface(stg, { closed: true, uv: 'n' }), capAft(stg[stg.length - 1])]), F.skin()), mesh(edgeLip(false), F.skin(), { cast: false })]);
+  }, [mesh(FR.gridSurface(rAft, { closed: true, keep: keepB(stAft, false) }), F.skin()), mesh(toCreasedNormals(merge([...booms, FR.gridSurface(stg, { closed: true, uv: 'n' }), capAft(stg[stg.length - 1])]), 0.3), F.skin()), mesh(edgeLip(false), F.skin(), { cast: false })]);
 
   // lower engine-change doors: each F119 is lowered out of its bay on a trailer
   for (const side of [1, -1]) {
@@ -939,11 +943,11 @@ export function buildAirframe(ctx) {
       system: 'Skin & fairings', skin: true, material: 'Composite skins, RAM-treated edges', mass: 230,
       explode: [-0.9, 2.0, 1.1 * side], callout: side > 0, anchor: [-2.0, 0.03, 2.9],
       desc: 'Each fin is canted 28° outward so neither presents a flat, vertical surface to a radar looking from the side. Together the two give about 16.5 m² of vertical tail area.',
-    }, mesh(mergeGeometries(fin), F.wing())));
+    }, mesh(mergeGeometries(fin), F.fin())));
     vt.userData.part.thermalRole = 'leadingEdge';
 
     const rud = wingPanel({ root: vRoot, tip: vTip, c0: 0.72, c1: 1, eta0: 0.06, eta1: 0.66, stations: 3 });
-    const h = hinge(mesh(rud, F.wing()), wingPoint(vRoot, vTip, 0.06, 0.72), wingPoint(vRoot, vTip, 0.66, 0.72),
+    const h = hinge(mesh(rud, F.fin()), wingPoint(vRoot, vTip, 0.06, 0.72), wingPoint(vRoot, vTip, 0.66, 0.72),
       wingPoint(vRoot, vTip, 0.36, 1.0), V(0, -1, 0));
     place(P(`Rudder (${R})`, {
       system: 'Flight controls', material: 'Composite', mass: 45, explode: [-1.5, 2.1, 1.45 * side],
