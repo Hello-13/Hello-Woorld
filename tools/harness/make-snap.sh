@@ -1,8 +1,7 @@
 #!/bin/bash
 # Build the artifact snapshot of AEROFORGE: tools/harness/make-snap.sh <git rev | WORK> <empty out dir>
-# The page becomes aeroforge.html (index.html without its doctype/html/head/body/meta charset+viewport, which
-# the artifact host supplies); the EXR light probes ship as base64 text (EXR is not a served type there) and
-# environment.js is patched to read them.
+# The page is published as it is (index.html, a complete document). The EXR light probes ship as base64 text
+# (EXR is not a served type there) and environment.js is patched to read them.
 set -euo pipefail
 REV=${1:?rev}; OUT=${2:?out dir}
 REPO=$(git rev-parse --show-toplevel)
@@ -42,11 +41,5 @@ new = """// artifact build: HDRIs ship as base64 text (EXR is not a served type 
       return t;
     }).then((t) => {"""
 open(p, 'w').write(s.replace(old, new))
-h = open(out + '/index.html').read()
-h = re.sub(r'<!doctype[^>]*>\s*', '', h, flags=re.I)
-h = re.sub(r'</?(html|head|body)\b[^>]*>\s*', '', h, flags=re.I)
-h = re.sub(r'<meta\s+(charset|name="viewport")[^>]*>\s*', '', h, flags=re.I)
-open(out + '/aeroforge.html', 'w').write(h)
-import os; os.remove(out + '/index.html')
 PY
 echo "snapshot at $OUT: $(find "$OUT" -type f | wc -l) files, $(du -sh "$OUT" | cut -f1)"
