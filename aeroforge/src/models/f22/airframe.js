@@ -7,7 +7,7 @@ import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { merge, dedupe, frameBand, platePoly, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
+import { merge, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
 
 const { X, P3, lerp, DEG, smooth } = FR;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -452,24 +452,24 @@ export function buildAirframe(ctx) {
   {
     const g = [];
     // forward cockpit pressure bulkhead: from the cockpit floor up to the panel (the nose-gear well is below)
-    g.push(platePoly(FR.HOLE_S0, clipAbove(clipBelow(zy(FR.ringA(FR.HOLE_S0).pts), 0.4), 0.025), 0.025));
+    g.push(ribbedPlate(FR.HOLE_S0, clipAbove(clipBelow(zy(FR.ringA(FR.HOLE_S0).pts), 0.4), 0.025), { thick: 0.035, pitch: 0.13 }));
     // aft cockpit pressure bulkhead behind the seat, under the turtle deck
     const sAft = AFT_COCKPIT_BULKHEAD;
-    g.push(platePoly(sAft, clipAbove(zy(FR.ringA(sAft).pts), -0.02), 0.025));
+    g.push(ribbedPlate(sAft, clipAbove(zy(FR.ringA(sAft).pts), -0.02), { thick: 0.035, pitch: 0.13 }));
     for (const s of FRAMES_A()) {
       const ys = FR.upperA(s, FR.sillW(s)) - 0.05;
       const cut = s > FR.HOLE_S0 && s < FR.HOLE_S1;
       // (a frame across the nose-gear well stops either side of it, at the well's side walls)
       const NW = FR.NOSE_WELL, well = s > NW.s0 && s < NW.s1;
       const keep = (p) => (!cut || p[1] < ys || Math.abs(p[0]) > FR.sillW(s) + 0.06) && (!well || Math.abs(p[0]) > NW.wall + 0.01 || p[1] > NW.roof);
-      g.push(frameBand(s, zy(FR.ringA(s).pts), { depth: 0.07, thick: 0.03, keep: cut || well ? keep : null }));
+      g.push(frameBand(s, zy(FR.ringA(s).pts), { depth: 0.08, thick: 0.03, cap: 0.009, pitch: 0.14, keep: cut || well ? keep : null }));
     }
     P('Forward fuselage frames & bulkheads', {
       system: 'Structure', material: 'Aluminium and titanium machined frames', mass: 410, explode: [1.7, 0.4, 0],
       desc: 'Behind the forward avionics bay the forward and aft cockpit pressure bulkheads close the cockpit, and U-shaped frames pass under the canopy sills. Lockheed Martin built the forward fuselage at Marietta, about half aluminium and half composite.',
     }, mesh(merge(g), F.alu()));
     // radar bulkhead: a stiffened plate across the whole nose section, with the radome attach ring
-    const rb = [platePoly(RS, zy(FR.ringA(RS).pts), 0.03)];
+    const rb = [ribbedPlate(RS, zy(FR.ringA(RS).pts), { thick: 0.04, pitch: 0.12 })];
     rb.push(frameBand(RS - 0.02, zy(FR.ringA(RS - 0.02).pts), { depth: 0.05, thick: 0.03, skinGap: 0.004 }));
     const sr = RS + 0.035;
     for (const zz of [-0.36, 0, 0.36]) {
@@ -518,22 +518,21 @@ export function buildAirframe(ctx) {
     const BP = FR.BYPASS;
     const bypDep = (ss, y, z) => { const az = Math.abs(z); if (!(ss > BP.s0 - 0.03 && ss < BP.s1 + 0.03 && az > BP.z0 - 0.03 && az < BP.z1 + 0.03)) return -1; const sp = FR.ductSpan(ss, az); return sp && y > sp.hi - 0.02 ? 0.1 : -1; };
     const depAt = (s, th) => (y, z) => Math.max(...[s - th / 2, s, s + th / 2].map((ss) => Math.max(FR.ductDepth(ss, y, z), FR.mainWellDepth(ss, y, z), gunDep(ss, y, z), apuDep(ss, y, z), acfcDep(ss, y, z), bypDep(ss, y, z))));
-    const clipDuct = (s, th) => {
-      const dep = depAt(s, th);
-      return (o, i) => {
-        if (dep(i[1], i[0]) < -0.03) return i;
-        let lo = 0, hi = 1;                                 // fraction of the way from the outer edge to i
-        for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2; if (dep(lerp(o[1], i[1], m), lerp(o[0], i[0], m)) < -0.03) lo = m; else hi = m; }
-        return [lerp(o[0], i[0], lo), lerp(o[1], i[1], lo)];
-      };
-    };
-    const band = (s) => {
-      const D = FR.bD(s);
-      const sideBay = s > FR.SIDE_BAY.s0 && s < FR.SIDE_BAY.s1, dep = depAt(s, 0.05);
-      return frameBand(s, zy(FR.ringB(s).pts), {
-        depth: 0.15, thick: 0.05, clip: clipDuct(s, 0.05), avoid: (p) => dep(p[1], p[0]) > -0.028,
-        keep: (p) => !(p[1] < -D + 0.12 && Math.abs(p[0]) < FR.MAIN_BAY.z + 0.05) && !(sideBay && p[1] < FR.SIDE_BAY.y0 + 0.04 && p[1] > FR.SIDE_BAY.y1 - 0.04 && Math.abs(p[0]) > FR.wallZ(s, -0.6) - 0.4) && wellKeep(s)(p) && !inWell(s, p) && dep(p[1], p[0]) < -0.015,
-      });
+    // full bulkheads: everything inside the skin at the station that the ducts, bays, wells, gun and APU leave free
+    const MB = FR.MAIN_BAY, SB = FR.SIDE_BAY;
+    const full = (heavy) => (s) => {
+      const ring = zy(FR.ringB(s).pts), th = heavy ? 0.06 : 0.045, dep = depAt(s, th), wk = wellKeep(s);
+      const inBay = s > MB.s0 && s < MB.s1, side = s > SB.s0 && s < SB.s1;
+      return contourBulkhead(s, (z, y) => {
+        let f = polySDF(ring, z, y) - 0.012;
+        if (f < 0) return f;
+        const az = Math.abs(z);
+        if (inBay) f = Math.min(f, Math.max(az - MB.z - 0.04, y + 0.3));                                       // (over the main bay's ceiling, beside its walls)
+        if (side) f = Math.min(f, Math.max(FR.wallZ(s, -0.6) - 0.42 - az, y - SB.y0 - 0.05, SB.y1 - 0.02 - y));
+        f = Math.min(f, -dep(y, z) - 0.028);
+        if (f > 0 && (!wk([z, y]) || inWell(s, [z, y]))) f = -0.01;
+        return f;
+      }, { thick: th, web: heavy ? 0.008 : 0.005, cap: heavy ? 0.02 : 0.014, pitch: heavy ? 0.15 : 0.17 });
     };
     // forward bulkhead behind the inlets, the front-spar bulkhead, and the bulkhead just ahead of the fan faces
     // that carries the main-gear trunnions
@@ -541,12 +540,12 @@ export function buildAirframe(ctx) {
       system: 'Structure', material: 'Ti-6Al-4V bulkheads machined from large forgings', mass: 620, xrayWeight: 0.5,
       explode: [0, 0.65, 0],
       desc: 'Heavy wing-carry-through bulkheads — at the front of the main weapons bay, at the wing\'s titanium front spar, and just ahead of the engine faces where the main-gear loads come in — carry wing bending across the fuselage around the inlet ducts and over the main weapons bay. Titanium is about 40 % of the F-22\'s structural weight (sources give 39–42 %), more than any earlier US fighter (assignment of bulkheads approximate).',
-    }, mesh(merge(FR.FRAMES.ti.map(band)), F.ti()));
+    }, mesh(merge(FR.FRAMES.ti.map(full(true))), F.ti()));
     P('Mid-fuselage aluminium frames', {
       system: 'Structure', material: 'Machined aluminium frames', mass: 260, xrayWeight: 0.5,
       explode: [0, 0.9, 0],
       desc: 'Lighter frames between the titanium bulkheads, where the composite spars attach, and the frame that closes the aft end of the main weapons bay ahead of the gun\'s ammunition container. The mid fuselage is built as three modules with about 5,000 structural parts and over 100,000 fasteners, and houses all or part of the fuel, hydraulic, electrical, environmental and APU systems.',
-    }, mesh(merge(FR.FRAMES.al.map(band)), F.alu()));
+    }, mesh(merge(FR.FRAMES.al.map(full(false))), F.alu()));
   }
   // engine-bay frames (the mid and rear titanium spars meet the aft fuselage here)
   {
@@ -555,17 +554,19 @@ export function buildAirframe(ctx) {
     // through the screens behind the AMAD bay)
     const amadBay = (s) => (p) => !(Math.abs(s - FR.FRAMES.engine[0]) < 0.01 && p[1] < -0.8 && Math.abs(p[0]) > FR.AMAD.z - 0.27 && Math.abs(p[0]) < FR.AMAD.z + 0.22);
     for (const s of FR.FRAMES.engine) {
-      const wk = wellKeep(s), sweep = (p) => Math.max(FR.mainWellDepth(s - 0.02, p[1], p[0]), FR.mainWellDepth(s + 0.02, p[1], p[0])) < -0.015;
+      const wk = wellKeep(s);
       // (made shallow where the deck comes close over the engine: 1.5 cm off the F119's case, accessories included)
       const rE = (s <= FR.AUG_S ? FR.F119.rMax : FR.mono(FR.F119_AUG.map(([r, st]) => [st, r]), s)) + 0.015;
       const engDep = (y, z) => rE - Math.hypot(y - FR.ENG_Y, Math.abs(z) - FR.ENG_Z);
-      const clipEng = (o, i) => {
-        if (engDep(i[1], i[0]) < 0) return i;
-        let lo = 0, hi = 1;
-        for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2; if (engDep(lerp(o[1], i[1], m), lerp(o[0], i[0], m)) < 0) lo = m; else hi = m; }
-        return [lerp(o[0], i[0], lo), lerp(o[1], i[1], lo)];
-      };
-      g.push(frameBand(s, zy(FR.ringB(s).pts), { depth: 0.07, thick: 0.04, clip: clipEng, keep: (p) => amadBay(s)(p) && wk(p) && sweep(p) && !inWell(s, p) && engDep(p[1], p[0]) < -0.005 }));
+      const ring = zy(FR.ringB(s).pts);
+      g.push(contourBulkhead(s, (z, y) => {
+        let f = polySDF(ring, z, y) - 0.012;
+        if (f < 0) return f;
+        f = Math.min(f, -engDep(y, z), -Math.max(FR.mainWellDepth(s - 0.02, y, z), FR.mainWellDepth(s + 0.02, y, z)) - 0.015);
+        const p = [z, y];
+        if (f > 0 && (!amadBay(s)(p) || !wk(p) || inWell(s, p))) f = -0.01;
+        return f;
+      }, { thick: 0.045, web: 0.005, cap: 0.014, pitch: 0.16 }));
     }
     P('Engine-bay frames', {
       system: 'Structure', material: 'Titanium frames', mass: 420, explode: [-1.0, 0.9, 0],

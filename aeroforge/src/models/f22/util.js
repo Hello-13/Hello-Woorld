@@ -45,9 +45,18 @@ export function insetPoly(pts, d) {
  * `skinGap + depth`, `thick` deep along x. Optional `keep(zy)` drops vertices (e.g. the part of a
  * frame that would cross the cockpit opening) by splitting the band into open runs.
  */
-export function frameBand(s, outline, { depth = 0.08, thick = 0.03, skinGap = 0.01, keep = null, clip = null, avoid = null } = {}) {
+export function frameBand(s, outline, { depth = 0.08, thick = 0.03, skinGap = 0.01, keep = null, clip = null, avoid = null, cap = 0, web = 0, pitch = 0.16 } = {}) {
   const o = insetPoly(outline, skinGap);
   const i = insetPoly(outline, skinGap + depth);
+  // where the section is thinner than twice the depth (out along the chine) the inner edge would cross the middle:
+  // hold it back so it always stays nearer its own side of the outline than any other
+  if (cap) for (let k = 0; k < i.length; k++) {
+    const dist = (q) => { let m = 9; for (let j = 0; j < o.length; j++) { const a = o[j], b = o[(j + 1) % o.length], ex = b[0] - a[0], ey = b[1] - a[1], L = ex * ex + ey * ey || 1, t = Math.min(1, Math.max(0, ((q[0] - a[0]) * ex + (q[1] - a[1]) * ey) / L)); m = Math.min(m, Math.hypot(a[0] + ex * t - q[0], a[1] + ey * t - q[1])); } return m; };
+    let f = 1;
+    const at = (t) => [o[k][0] + (i[k][0] - o[k][0]) * t, o[k][1] + (i[k][1] - o[k][1]) * t];
+    for (let n = 0; n < 12 && f > 0.1; n++) { const q = at(f), run = Math.hypot(q[0] - o[k][0], q[1] - o[k][1]); if (dist(q) > Math.min(run * 0.55, depth * 0.55)) break; f *= 0.82; }
+    i[k] = at(f);
+  }
   // clip(outer, inner) may pull an inner-edge point back toward the skin (a frame made shallow round a duct)
   if (clip) for (let k = 0; k < i.length; k++) i[k] = clip(o[k], i[k]);
   const n = o.length;
@@ -77,13 +86,37 @@ export function frameBand(s, outline, { depth = 0.08, thick = 0.03, skinGap = 0.
   }
   if (!keep) runs.splice(0, runs.length, [...Array(n + 1).keys()].map((k) => k % n));
   const geos = [];
-  const x0 = X(s) + thick / 2, x1 = X(s) - thick / 2;
+  // machined section: full-thickness caps along the skin and the inner edge, a thin web between them and a stiffener
+  // across it every `pitch` metres, as a bulkhead looks once the pockets are milled out of the forging
+  const strips = [];
   for (const run of runs) {
+    if (!cap) { strips.push([run, 0, 1, thick, 0]); continue; }
+    strips.push([run, 0, null, thick, 1], [run, null, 1, thick, 2], [run, 0, 1, web || thick * 0.16, 0]);
+    let acc = pitch / 2;
+    for (let j = 0; j < run.length - 1; j++) {
+      const a = o[run[j]], b = o[run[j + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 1e-6) continue;
+      for (let d = pitch - acc; d < L; d += pitch) {
+        const t = d / L, w = Math.min(0.0045, L * 0.4) / L, mix = (P, u) => [P[run[j]][0] + (P[run[j + 1]][0] - P[run[j]][0]) * u, P[run[j]][1] + (P[run[j + 1]][1] - P[run[j]][1]) * u];
+        const q = [mix(o, t - w), mix(i, t - w), mix(i, t + w), mix(o, t + w)];
+        if (Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) < cap * 2.4) continue;
+        const sh = new THREE.Shape(q.map(([z, y]) => new THREE.Vector2(z, y)));
+        const e = new THREE.ExtrudeGeometry(sh, { depth: thick * 0.92, bevelEnabled: false }), pp = e.attributes.position;
+        for (let v = 0; v < pp.count; v++) { const u = pp.getX(v), y = pp.getY(v), x = pp.getZ(v); pp.setXYZ(v, X(s) + thick * 0.46 - x, y, u); }
+        e.computeVertexNormals(); geos.push(e);
+      }
+      acc = (acc + L) % pitch;
+    }
+  }
+  const along = (k, f) => [o[k][0] + (i[k][0] - o[k][0]) * f, o[k][1] + (i[k][1] - o[k][1]) * f];
+  const frac = (k) => Math.min(0.45, cap / Math.max(1e-4, Math.hypot(i[k][0] - o[k][0], i[k][1] - o[k][1])));
+  for (const [run, f0, f1, th] of strips) {
+    const x0 = X(s) + th / 2, x1 = X(s) - th / 2;
     const pos = [], idx = [];
     const push = (x, p) => { pos.push(x, p[1], p[0]); return pos.length / 3 - 1; };
     const m = run.length;
     const A = [], B = [], C = [], D = [];
-    for (const k of run) { A.push(push(x0, o[k])); B.push(push(x0, i[k])); C.push(push(x1, o[k])); D.push(push(x1, i[k])); }
+    for (const k of run) { const a = along(k, f0 === null ? 1 - frac(k) : f0), b = along(k, f1 === null ? frac(k) : f1); A.push(push(x0, a)); B.push(push(x0, b)); C.push(push(x1, a)); D.push(push(x1, b)); }
     for (let j = 0; j < m - 1; j++) {
       const quad = (a, b, c, d) => idx.push(a, b, c, b, d, c);
       quad(A[j], A[j + 1], B[j], B[j + 1]);      // front face
@@ -98,6 +131,22 @@ export function frameBand(s, outline, { depth = 0.08, thick = 0.03, skinGap = 0.
     geos.push(g);
   }
   return merge(geos);
+}
+
+/** Pocketed bulkhead plate filling an outline at station s: a thin web in a full-depth rim, ribs both ways across it. */
+export function ribbedPlate(s, outline, { thick = 0.04, web = 0.004, pitch = 0.15, rim = 0.022, rib = 0.007, inset = 0.012 } = {}) {
+  const o = insetPoly(outline, inset), g = [platePoly(s, outline, web, inset), frameBand(s, outline, { depth: rim, thick, skinGap: inset })];
+  const zs = o.map((p) => p[0]), ys = o.map((p) => p[1]);
+  const spans = (v, ax) => {                                         // where the line ax = v lies inside the outline
+    const hit = [];
+    for (let k = 0; k < o.length; k++) { const a = o[k], b = o[(k + 1) % o.length]; if ((a[ax] > v) !== (b[ax] > v)) hit.push(a[1 - ax] + ((v - a[ax]) / (b[ax] - a[ax])) * (b[1 - ax] - a[1 - ax])); }
+    hit.sort((a, b) => a - b);
+    const out = []; for (let k = 0; k + 1 < hit.length; k += 2) out.push([hit[k], hit[k + 1]]); return out;
+  };
+  const lines = (lo, hi) => { const n = Math.max(1, Math.round((hi - lo) / pitch)), r = []; for (let k = 1; k < n; k++) r.push(lo + ((hi - lo) * k) / n); return r; };
+  for (const z of lines(Math.min(...zs), Math.max(...zs))) for (const [a, b] of spans(z, 0)) if (b - a > 0.05) g.push(new THREE.BoxGeometry(thick * 0.9, b - a, rib).translate(X(s), (a + b) / 2, z));
+  for (const y of lines(Math.min(...ys), Math.max(...ys))) for (const [a, b] of spans(y, 1)) if (b - a > 0.05) g.push(new THREE.BoxGeometry(thick * 0.9, rib, b - a).translate(X(s), y, (a + b) / 2));
+  return merge(g);
 }
 
 /** Solid flat plate filling an outline at station s (radar bulkhead, firewalls). */
@@ -334,4 +383,94 @@ export function mirror(geometry) {
   }
   g.computeVertexNormals();
   return g;
+}
+
+/** Signed distance from (z, y) to a closed [z, y] polygon: positive inside. */
+export function polySDF(poly, z, y) {
+  let ins = false, d2 = Infinity;
+  for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+    const a = poly[k], b = poly[j];
+    if ((a[1] > y) !== (b[1] > y) && z < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) ins = !ins;
+    const ex = b[0] - a[0], ey = b[1] - a[1], t = Math.min(1, Math.max(0, ((z - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1)));
+    const q = (a[0] + ex * t - z) ** 2 + (a[1] + ey * t - y) ** 2;
+    if (q < d2) d2 = q;
+  }
+  return (ins ? 1 : -1) * Math.sqrt(d2);
+}
+
+/** Zero contours of a field sampled on a grid (marching squares, linear interpolation), as closed [z, y] loops. */
+function contours(f, z0, y0, h, nz, ny) {
+  const V = new Float32Array((nz + 1) * (ny + 1)), at = (i, j) => V[j * (nz + 1) + i];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nz; i++) V[j * (nz + 1) + i] = i === 0 || j === 0 || i === nz || j === ny ? -h : f(z0 + i * h, y0 + j * h) || 1e-6;
+  const next = new Map(), P = new Map();
+  const cut = (i, j, d) => {                                       // crossing on the edge from (i, j) along d (0: z, 1: y)
+    const key = (j * (nz + 1) + i) * 2 + d;
+    if (!P.has(key)) { const a = at(i, j), b = d ? at(i, j + 1) : at(i + 1, j), t = a / (a - b); P.set(key, d ? [z0 + i * h, y0 + (j + t) * h] : [z0 + (i + t) * h, y0 + j * h]); }
+    return key;
+  };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nz; i++) {
+    const a = at(i, j) > 0, b = at(i + 1, j) > 0, c = at(i + 1, j + 1) > 0, d = at(i, j + 1) > 0, n = (a ? 1 : 0) | (b ? 2 : 0) | (c ? 4 : 0) | (d ? 8 : 0);
+    if (n === 0 || n === 15) continue;
+    const S = () => cut(i, j, 0), E = () => cut(i + 1, j, 1), N = () => cut(i, j + 1, 0), W = () => cut(i, j, 1);
+    // segments with the solid on the left
+    const seg = { 1: [[S, W]], 2: [[E, S]], 3: [[E, W]], 4: [[N, E]], 5: [[S, W], [N, E]], 6: [[N, S]], 7: [[N, W]], 8: [[W, N]], 9: [[S, N]], 10: [[E, S], [W, N]], 11: [[E, N]], 12: [[W, E]], 13: [[S, E]], 14: [[W, S]] }[n];
+    for (const [p, q] of seg) next.set(p(), q());
+  }
+  const loops = [];
+  while (next.size) {
+    const start = next.keys().next().value, loop = [];
+    let k = start;
+    while (next.has(k)) { loop.push(P.get(k)); const n = next.get(k); next.delete(k); k = n; }
+    if (loop.length > 8) loops.push(loop);
+  }
+  return loops;
+}
+/** Drop loop points that lie within tol of the line through their neighbours (Douglas–Peucker on a closed loop). */
+function simplify(loop, tol) {
+  const n = loop.length, keep = new Uint8Array(n), far = loop.reduce((m, p, k) => (Math.hypot(p[0] - loop[0][0], p[1] - loop[0][1]) > Math.hypot(loop[m][0] - loop[0][0], loop[m][1] - loop[0][1]) ? k : m), 0);
+  keep[0] = keep[far] = 1;
+  const rec = (a, b) => { const A = loop[a], B = loop[b % n], ex = B[0] - A[0], ey = B[1] - A[1], L = Math.hypot(ex, ey) || 1; let m = -1, md = tol; for (let k = a + 1; k < b; k++) { const d = Math.abs((loop[k][0] - A[0]) * ey - (loop[k][1] - A[1]) * ex) / L; if (d > md) { md = d; m = k; } } if (m > 0) { keep[m] = 1; rec(a, m); rec(m, b); } };
+  rec(0, far); rec(far, n);
+  return loop.filter((_, k) => keep[k]);
+}
+
+/**
+ * A bulkhead machined to whatever shape the space leaves at station s: free(z, y) is the clear distance (m, positive
+ * where metal may be) to the nearest thing it must miss. The zero contour is found on a grid; the part is a thin web
+ * inside full-depth caps that follow every edge — skin line, duct openings, bays — with ribs both ways across it.
+ */
+export function contourBulkhead(s, free, { z = [-2.3, 2.3], y = [-1.1, 1.0], h = 0.025, thick = 0.06, web = 0.006, cap = 0.018, rib = 0.007, pitch = 0.16, minArea = 0.012 } = {}) {
+  const loops = contours(free, z[0], y[0], h, Math.ceil((z[1] - z[0]) / h), Math.ceil((y[1] - y[0]) / h)).map((l) => simplify(l, 0.0028)).filter((l) => l.length > 3);
+  const area = (l) => l.reduce((a, p, k) => { const q = l[(k + 1) % l.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+  const outer = loops.filter((l) => area(l) > minArea), holes = loops.filter((l) => area(l) < -minArea * 0.2), g = [];
+  const x = X(s);
+  for (const o of outer) {
+    const inner = holes.filter((q) => polySDF(o, q[0][0], q[0][1]) > 0);
+    // web
+    const sh = new THREE.Shape(o.map(([a, b]) => new THREE.Vector2(a, b)));
+    for (const q of inner) sh.holes.push(new THREE.Path(q.map(([a, b]) => new THREE.Vector2(a, b))));
+    const w = new THREE.ExtrudeGeometry(sh, { depth: web, bevelEnabled: false }), p = w.attributes.position;
+    for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), c = p.getZ(i); p.setXYZ(i, x + web / 2 - c, b, a); }
+    w.computeVertexNormals(); g.push(w);
+    // caps: a full-depth strip just inside every edge (the solid is on each loop's left)
+    const pos = [];
+    for (const l of [o, ...inner]) {
+      const n = l.length, off = l.map((c, k) => { const a = l[(k - 1 + n) % n], b = l[(k + 1) % n], u = [c[0] - a[0], c[1] - a[1]], v = [b[0] - c[0], b[1] - c[1]], lu = Math.hypot(...u) || 1, lv = Math.hypot(...v) || 1; let nx = -u[1] / lu - v[1] / lv, ny = u[0] / lu + v[0] / lv; const m = Math.hypot(nx, ny) || 1, cs = Math.max(0.5, (nx * -u[1] + ny * u[0]) / (m * lu)); return [c[0] + (nx / m) * (cap / cs), c[1] + (ny / m) * (cap / cs)]; });
+      const A = x + thick / 2, B = x - thick / 2;
+      const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n, P = (X0, q) => [X0, q[1], q[0]];
+        quad(P(A, l[k]), P(A, off[k]), P(A, off[j]), P(A, l[j])); quad(P(B, l[k]), P(B, l[j]), P(B, off[j]), P(B, off[k]));
+        quad(P(A, l[k]), P(A, l[j]), P(B, l[j]), P(B, l[k])); quad(P(A, off[k]), P(B, off[k]), P(B, off[j]), P(A, off[j]));
+      }
+    }
+    const c = new THREE.BufferGeometry(); c.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); c.computeVertexNormals(); g.push(c);
+    // ribs
+    const all = [o, ...inner], zs = o.map((q) => q[0]), ys = o.map((q) => q[1]);
+    const spans = (v, ax) => { const hit = []; for (const l of all) for (let k = 0; k < l.length; k++) { const a = l[k], b = l[(k + 1) % l.length]; if ((a[ax] > v) !== (b[ax] > v)) hit.push(a[1 - ax] + ((v - a[ax]) / (b[ax] - a[ax])) * (b[1 - ax] - a[1 - ax])); } hit.sort((a, b) => a - b); const r = []; for (let k = 0; k + 1 < hit.length; k += 2) r.push([hit[k], hit[k + 1]]); return r; };
+    const lines = (lo, hi) => { const n = Math.max(1, Math.round((hi - lo) / pitch)), r = []; for (let k = 1; k < n; k++) r.push(lo + ((hi - lo) * k) / n); return r; };
+    for (const v of lines(Math.min(...zs), Math.max(...zs))) for (const [a, b] of spans(v, 0)) if (b - a > cap * 2.5) g.push(new THREE.BoxGeometry(thick * 0.9, b - a - cap * 0.6, rib).translate(x, (a + b) / 2, v));
+    for (const v of lines(Math.min(...ys), Math.max(...ys))) for (const [a, b] of spans(v, 1)) if (b - a > cap * 2.5) g.push(new THREE.BoxGeometry(thick * 0.9, rib, b - a - cap * 0.6).translate(x, v, (a + b) / 2));
+  }
+  return merge(g);
 }

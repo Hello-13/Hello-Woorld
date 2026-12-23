@@ -4,12 +4,13 @@
 // 2-D convergent–divergent pitch-vectoring nozzles.
 
 import * as THREE from 'three';
+import * as F119 from './f119.js';
 import { mesh } from '../../engine/assembly.js';
 import { M } from '../../engine/materials.js';
 import { plumeMaterial, plumeMesh } from '../../engine/effects.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { merge, slab, bladeRow, latheX, hinge, toothedGrid, rectTube } from './util.js';
+import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
 
 const { X, lerp, EM } = FR;
 const SM = FR.M;              // fuselage station map (FR.M; the name M is the shared materials here)
@@ -158,159 +159,91 @@ export function buildPropulsion(ctx) {
 
     // ---------------------------------------------------------------- F119 fan
     const E = FR.F119;
+    // the engine's modules are drawn in the engine's own frame (f119.js) and shared by both sides
     const tor = (r, t, s0, seg = 40) => new THREE.TorusGeometry(r, t, 6, seg).rotateY(Math.PI / 2).translate(X(s0), yc, zc);
+    const placed = (meshes) => { const g = new THREE.Group(); g.position.set(0, yc, zc); for (const m of meshes) g.add(m); return g; };
     {
-      const g = [];
-      g.push(latheX([[0.001, EM(13.12)], [0.09, EM(13.2)], [0.15, EM(13.32)], [0.18, EM(13.45)], [0.2, EM(13.6)], [0.214, EM(13.8)], [0.226, EM(13.9)], [0.229, EM(14.05)]], yc, zc, 28));   // spinner and blisk drum: every blade root sits on it
-      const rot = [[EM(13.5), 20, 0.18, 0.47, 0.16], [EM(13.72), 26, 0.2, 0.44, 0.13], [EM(13.92), 32, 0.22, 0.42, 0.11]];
-      for (const [s, n, h, t, ch] of rot) g.push(bladeRow({ x: X(s), y: yc, z: zc, count: n, rHub: h, rTip: t, chord: ch, twist: 0.75, thick: 0.014 }));
-      // a stator row behind each rotor
-      for (const [s, n, h, t] of [[EM(13.61), 36, 0.2, 0.47], [EM(13.82), 40, 0.21, 0.44], [EM(14.02), 44, 0.22, 0.42]]) g.push(bladeRow({ x: X(s), y: yc, z: zc, count: n, rHub: h, rTip: t, chord: 0.07, twist: -0.35, thick: 0.01 }));
-      const blades = merge(g);
-      const cas = FR.cylX(EM(13.74), yc, zc, 0.76, 0.49, 0.48, 40, true);       // fan-case liner over the blade tips
       const fan = P(`F119 fan (${R})`, {
         system: 'Propulsion', material: 'Hollow wide-chord titanium blades linear-friction-welded to their discs (blisks), Alloy C stators', mass: 480,
         explode: [1.3, 0.55, 0.45 * side], callout: side > 0, anchor: [X(EM(13.62)), yc + 0.4, zc],
         desc: 'Three shroudless fan stages driven by the single-stage LP turbine, each a blisk: hollow wide-chord titanium blades linear-friction-welded to their disc, with Alloy C stator rows between. The fan face is 38 in (0.97 m) across, and with a bypass ratio of 0.30 about 23 % of the air flows around the core (blade counts illustrative; the whole F119 weighs about 2,270 kg).',
-      }, [mesh(blades, F.blade()), mesh(cas, F.tiDull())]);
+      }, placed(F119.fan()));
       fan.userData.part.thermalRole = 'fan';
       fan.userData.part.xrayWeight = 0.45;
-      // variable inlet guide vanes: one row ahead of the first rotor, each vane on a spindle through the
-      // case, all turned together by a unison ring and its actuator
-      const igv = [bladeRow({ x: X(EM(13.4)), y: yc, z: zc, count: 22, rHub: 0.15, rTip: 0.48, chord: 0.06, twist: -0.2, thick: 0.012 })];
-      const ring = [tor(0.505, 0.012, EM(13.4), 44)];
-      for (let k = 0; k < 22; k++) {
-        const a = (k / 22) * Math.PI * 2;
-        ring.push(new THREE.CylinderGeometry(0.006, 0.006, 0.03, 5).translate(0, 0.49, 0).rotateX(a).translate(X(EM(13.4)), yc, zc));
-      }
-      // actuator under the case driving the ring through a bellcrank
-      ring.push(FR.cylX(EM(13.6), yc - 0.53, zc + side * 0.12, 0.26, 0.022, 0.022, 10));
-      ring.push(FR.pipe([[EM(13.46), yc - 0.53, zc + side * 0.12], [EM(13.41), yc - 0.505, zc + side * 0.1]], 0.008, 5, 2));
+    }
+    {
       const ig = P(`F119 variable inlet guide vanes (${R})`, {
         system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) vanes on spindles, unison ring and actuator', mass: 30,
         explode: [1.75, 0.3, 0.45 * side],
         desc: 'The first row of vanes is variable: a unison ring round the case, moved by a FADEC-controlled actuator, turns all 22 vanes together to set the angle at which air meets the first fan rotor, which widens the stall and surge margin (vane count illustrative).',
-      }, [mesh(igv[0], F.blade()), mesh(merge(ring), F.steel())]);
+      }, placed(F119.igv()));
       ig.userData.part.thermalRole = 'fan';
       ig.userData.part.xrayWeight = 0.5;
     }
-    // ---------------------------------------------------------------- outer case and bypass duct
     {
-      const c = [];
-      c.push(FR.cylX(EM(13.76), yc, zc, 0.78, E.rCase, E.rCase, 44, true));                  // fan case
-      c.push(FR.cylX(EM(14.9), yc, zc, 1.5, E.rCase, E.rCase - 0.01, 44, true));               // bypass duct outer wall
-      for (const s0 of [EM(13.38), EM(14.15)]) c.push(tor(E.rCase + 0.012, 0.02, s0, 44));            // case flanges
-      c.push(tor(E.rCase - 0.01, 0.018, EM(15.62), 44));
-      const core = latheX([[0.33, EM(14.14)], [0.345, EM(14.6)], [0.37, EM(14.9)], [0.38, EM(15.3)], [0.39, EM(15.62)]], yc, zc, 36);
-      // fan frame: radial struts across the bypass duct carry the front bearing and the core
-      const st = [];
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-        st.push(new THREE.BoxGeometry(0.1, E.rCase - 0.34, 0.025).translate(0, (E.rCase + 0.34) / 2, 0).rotateX(a).translate(X(EM(14.17)), yc, zc));
-      }
       const cs = P(`F119 bypass duct & outer case (${R})`, {
-        system: 'Propulsion', skin: true, material: 'Burn-resistant titanium (Alloy C) case, axially split for maintenance', mass: 260,
+        system: 'Propulsion', skin: true, material: 'Burn-resistant titanium (Alloy C) case, axially split for maintenance', mass: 150,
         explode: [0.7, 1.75, 0.95 * side],
         desc: 'The outer case is 48 in (1.22 m) across. Between it and the core cowl runs the bypass duct, which carries cool fan air past the hot core to the augmentor and nozzle. The case splits along its length, so modules can be changed without pulling the whole engine apart (drawn faint in X-ray so the core shows).',
-      }, [mesh(merge([...c, ...st]), F.tiDull()), mesh(core, F.hot())]);
+      }, placed(F119.caseHalf(1)()));
       cs.userData.part.thermalRole = 'fan';
       cs.userData.part.xrayWeight = 0.5;
+      const lo = P(`F119 outer case, lower half & plumbing (${R})`, {
+        system: 'Propulsion', skin: true, material: 'Burn-resistant titanium (Alloy C) half-case, fuel, oil and hydraulic lines, harness', mass: 110,
+        explode: [0.7, -1.75, 0.95 * side],
+        desc: 'The lower half of the split case, with the engine’s plumbing on it. Pratt & Whitney laid the F119’s external units and lines on the underside in a single layer, so any of them can be changed without disturbing another, using a small kit of ordinary hand tools.',
+      }, placed(F119.caseHalf(-1)()));
+      lo.userData.part.thermalRole = 'fan';
+      lo.userData.part.xrayWeight = 0.5;
     }
-    // ---------------------------------------------------------------- HP compressor
     {
-      const g = [];
-      for (let k = 0; k < 6; k++) {
-        const s = EM(14.2) + k * 0.1;
-        const tip = lerp(0.3, 0.245, k / 5), hub = lerp(0.19, 0.215, k / 5);
-        g.push(bladeRow({ x: X(s), y: yc, z: zc, count: 36 + k * 6, rHub: hub, rTip: tip, chord: 0.055, twist: 0.55, thick: 0.008 }));
-        g.push(bladeRow({ x: X(s + 0.05), y: yc, z: zc, count: 44 + k * 6, rHub: hub + 0.005, rTip: tip, chord: 0.035, twist: -0.4, thick: 0.006 }));
-      }
-      g.push(latheX([[0.19, EM(14.15)], [0.205, EM(14.5)], [0.215, EM(14.82)]], yc, zc, 24));
-      const cas = latheX([[0.32, EM(14.12)], [0.3, EM(14.45)], [0.27, EM(14.82)]], yc, zc, 32);
       const hpc = P(`F119 HP compressor (${R})`, {
         system: 'Propulsion', material: 'Titanium and nickel blisks, burn-resistant Alloy C stators', mass: 300,
         explode: [0.6, 0.55, 0.55 * side],
         desc: 'Six stages (the F100 needed ten) raise the core pressure so that the whole engine reaches an overall pressure ratio of about 26:1. Its stators are a burn-resistant titanium alloy, because a titanium fire in a compressor can otherwise sustain itself.',
-      }, [mesh(merge(g), F.blade()), mesh(cas, F.tiDull())]);
+      }, placed(F119.hpc()));
       hpc.userData.part.thermalRole = 'compressor';
       hpc.userData.part.xrayWeight = 0.35;
     }
-    // ---------------------------------------------------------------- shafts and bearings
     {
-      const g = [FR.cylX(EM(14.55) - 0.06, yc, zc, 2.22, 0.05, 0.05, 12)];                  // LP shaft: fan hub ↔ LP turbine
-      g.push(FR.cylX(EM(14.75), yc, zc, 1.2, 0.11, 0.115, 16, true));                         // HP spool drum
-      const b = [];
-      for (const [s0, r] of [[EM(13.48), 0.08], [EM(14.12), 0.09], [EM(14.86), 0.14], [EM(15.38), 0.13], [EM(15.58), 0.09]]) {
-        b.push(tor(r, 0.025, s0, 18));
-        b.push(FR.cylX(s0, yc, zc, 0.06, r + 0.03, r + 0.03, 18, true));
-      }
       P(`F119 shafts & bearings (${R})`, {
         system: 'Propulsion', material: 'Steel / nickel shafts, M50 rolling-element bearings in oil-wetted sumps', mass: 120,
         explode: [0.3, -0.75, 0.4 * side],
         desc: 'Two concentric spools: a slim LP shaft runs inside the HP drum from the LP turbine to the fan, and the two turn in opposite directions. Five bearings (the one between the turbines is an intershaft bearing) sit in sealed sumps fed by the lube system (bearing count approximate).',
-      }, [mesh(merge(g), F.steel()), mesh(merge(b), F.brass())]);
+      }, placed(F119.shafts()));
     }
-    // ---------------------------------------------------------------- combustor
     {
-      const ann = latheX([[0.22, EM(14.9)], [0.24, EM(14.86)], [0.31, EM(14.86)], [0.335, EM(14.9)], [0.34, EM(15.2)], [0.21, EM(15.2)], [0.205, EM(14.95)], [0.22, EM(14.9)]], yc, zc, 36);
-      const noz = [];
-      for (let k = 0; k < 20; k++) {
-        const a = (k / 20) * Math.PI * 2;
-        noz.push(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6).rotateZ(Math.PI / 2).translate(X(EM(14.83)), yc + Math.cos(a) * 0.275, zc + Math.sin(a) * 0.275));
-      }
-      noz.push(tor(0.3, 0.012, EM(14.79), 36));                                                  // fuel manifold
       const comb = P(`F119 annular combustor (${R})`, {
         system: 'Propulsion', material: 'Floatwall liner of cooled high-cobalt alloy panels', mass: 140,
         explode: [0.1, 0.6, 0.6 * side],
         desc: 'A short annular combustor fed by a ring of fuel injectors from a manifold (count illustrative). Its Floatwall liner is made of separate, air-cooled panels with no welds, so thermal cycling cannot start cracks at weld seams; it burns cleanly with little smoke.',
-      }, [mesh(ann, F.inconel()), mesh(merge(noz), F.brass())]);
+      }, placed(F119.combustor()));
       comb.userData.part.thermalRole = 'combustor';
     }
-    // ---------------------------------------------------------------- HP and LP turbines
     {
-      const g = [bladeRow({ x: X(EM(15.24)), y: yc, z: zc, count: 36, rHub: 0.22, rTip: 0.33, chord: 0.05, twist: -0.7, thick: 0.012 })];
-      g.push(bladeRow({ x: X(EM(15.32)), y: yc, z: zc, count: 52, rHub: 0.225, rTip: 0.335, chord: 0.045, twist: 0.8, thick: 0.01 }));
-      g.push(FR.cylX(EM(15.33), yc, zc, 0.07, 0.228, 0.228, 28));                               // rotor disc: blade roots sit on its rim
-      g.push(latheX([[0.21, EM(15.2)], [0.223, EM(15.2) + 0.015], [0.223, EM(15.24) + 0.035]], yc, zc, 28));   // vane inner shroud, carried on the combustor's inner liner
       const hpt = P(`F119 HP turbine (${R})`, {
         system: 'Propulsion', material: 'Single-crystal nickel superalloy blades, impingement cooled', mass: 170,
         explode: [-0.4, 0.6, 0.6 * side],
         desc: 'One stage of single-crystal blades drives the six-stage compressor. The gas reaching it is around 1,900 K (about 3,000 °F), hotter than the alloy can survive, so compressor air is blown through each hollow blade and out of tiny holes as a protective film.',
-      }, mesh(merge(g), F.bladeHot()));
+      }, placed(F119.hpt()));
       hpt.userData.part.thermalRole = 'turbine';
       hpt.userData.part.xrayWeight = 0.4;
-      // the vanes between the turbines hang from the turbine case (tips reach the case wall) and carry an inner shroud
-      const l = [bladeRow({ x: X(EM(15.42)), y: yc, z: zc, count: 40, rHub: 0.225, rTip: 0.381, chord: 0.05, twist: -0.6, thick: 0.012 })];
-      l.push(FR.cylX(EM(15.42), yc, zc, 0.055, 0.228, 0.228, 28, true));
-      l.push(bladeRow({ x: X(EM(15.51)), y: yc, z: zc, count: 60, rHub: 0.23, rTip: 0.365, chord: 0.045, twist: -0.85, thick: 0.01 }));
-      l.push(FR.cylX(EM(15.52), yc, zc, 0.06, 0.233, 0.233, 28));                               // rotor disc
+    }
+    {
       const lpt = P(`F119 LP turbine (${R})`, {
         system: 'Propulsion', material: 'Nickel superalloy', mass: 150,
         explode: [-0.8, 0.6, 0.6 * side],
         desc: 'A single LP stage turns the three-stage fan through the LP shaft. The two spools spin in opposite directions, which cancels much of their gyroscopic moment when the jet manoeuvres hard (the vanes between the turbines were kept).',
-      }, mesh(merge(l), F.bladeHot()));
+      }, placed(F119.lpt()));
       lpt.userData.part.thermalRole = 'turbine';
       lpt.userData.part.xrayWeight = 0.4;
     }
-    // ---------------------------------------------------------------- augmentor
     {
-      const g = [];
-      // thick, curved radial vanes with the fuel injectors built in (they replace spray bars and
-      // V-gutter flameholders, and hide the turbine); three fuel-zone manifolds feed them
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2;
-        g.push(new THREE.BoxGeometry(0.24, 0.29, 0.05).rotateY(0.45).rotateX(a).translate(X(EM(15.7)), yc + Math.cos(a) * 0.36, zc + Math.sin(a) * 0.36));
-      }
-      g.push(latheX([[0.215, EM(15.58)], [0.2, EM(15.75)], [0.14, EM(15.95)], [0.06, EM(16.12)], [0.001, EM(16.2)]], yc, zc, 24));
-      for (const r of [0.26, 0.36, 0.46]) g.push(tor(r, 0.014, EM(15.84), 36));
-      // the augmentor duct tapers toward the nozzle (≈ 1.15 m → 0.98 m), so it fits between the booms
-      const liner = latheX([[0.535, EM(15.64)], [0.525, EM(16.0)], [0.49, EM(16.5)], [0.46, EM(16.9)], [0.455, EM(17.25)]], yc, zc, 40);
-      const outer = latheX(FR.F119_AUG, yc, zc, 40);
       const aug = P(`F119 augmentor (${R})`, {
         system: 'Propulsion', material: 'Nickel / cobalt alloys, ceramic RAM-coated vanes, perforated cooling liner', mass: 380,
         explode: [-1.3, 0.55, 0.6 * side],
         desc: 'The three-zone afterburner lifts thrust from about 116 kN dry to the 156 kN class. Instead of spray bars and V-gutters, fuel is injected from thick curved vanes coated with radar-absorbent ceramic, which also hold the flame and block any view of the turbine (vane count illustrative); a perforated liner keeps bypass air between flame and casing.',
-      }, [mesh(merge([...g, outer]), F.hot()), mesh(liner, F.liner())]);
+      }, placed(F119.augmentor()));
       aug.userData.part.thermalRole = 'augmentor';
       aug.userData.part.xrayWeight = 0.45;
       const glow = mesh(new THREE.CircleGeometry(0.45, 32).rotateY(-Math.PI / 2).translate(X(EM(17.2)), yc, zc), anim.turbine, { cast: false });

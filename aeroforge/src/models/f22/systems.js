@@ -10,6 +10,7 @@
 // Avionics, sensors, antennas and lights are in ./avionics.js.
 
 import * as THREE from 'three';
+import { apu } from './machines.js';
 import { mesh } from '../../engine/assembly.js';
 import { M } from '../../engine/materials.js';
 import { naca00, mirrorZ } from '../../engine/geometry.js';
@@ -654,7 +655,7 @@ export function buildSystems(ctx) {
   // stored-energy system's air and fuel bottles under the large upper panel between the engines (T.O. 00-105E-9)
   {
     const A = FR.APU, ax = (A.s0 + A.s1) / 2, ay = A.y, az = A.z;
-    const g = [FR.cylX(A.s0 + 0.24, ay, az, 0.36, 0.13, 0.14, 20), FR.cylX(A.s1 - 0.13, ay, az, 0.22, 0.14, 0.11, 20)];   // compressor / combustor / turbine
+    const g = [];   // compressor / combustor / turbine
     g.push(FR.boxS(A.s0 + 0.04, ay - 0.02, az + 0.07, 0.1, 0.2, 0.17));                                                   // gearbox and starter-generator pad
     // turbine power module on the gearbox (runs on SES air and fuel to start the APU and power the jet in an emergency)
     g.push(FR.cylX(A.s0 + 0.03, ay + 0.1, az + 0.17, 0.12, 0.055, 0.05, 12));
@@ -662,7 +663,7 @@ export function buildSystems(ctx) {
       system: 'Electrical', material: 'Honeywell (AlliedSignal) G250 gas turbine, 335 kW (450 hp), with turbine power module', mass: 70,
       explode: [0.2, 0.9, -1.3],
       desc: 'A 335 kW (450 hp) gas turbine in the left wing root, between its inlet and exhaust doors in the upper surface (T.O. 00-105E-9), that gives the F-22 autonomous ground starts and can restart the engines at subsonic speed up to 41,000 ft. A turbine power module on its gearbox, run on air and fuel from the stored-energy system, starts it; the T.O. lists about 5 US gal of fuel in the APU system (envelope ≈ 0.6 × 0.3 m, estimate).',
-    }, mesh(merge(g), F.boxLight()));
+    }, [mesh(merge(g), F.boxLight()), ((c) => { const h = new THREE.Group(); h.position.set(X(ax), ay, az); for (const m of c) h.add(m); return h; })(apu(A.s1 - A.s0))]);
     // inlet duct from the upper inlet door down and aft to the compressor; exhaust up from the turbine to its door;
     // the turbine power module's exhaust down to the left lower wing root ("SES exhaust", T.O.)
     const [i0, i1] = A.inlet, [e0, e1] = A.exhaust;

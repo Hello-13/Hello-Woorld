@@ -29,7 +29,7 @@ done
 for f in "${DEL[@]}"; do git update-index --force-remove "$f"; done
 git commit -q -m "$MSG
 
-Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_018zFygYc2Gud11MTgsF4AqQ" || { echo "nothing to commit"; exit 0; }
 BR=$(git rev-parse --abbrev-ref HEAD)
 for d in 0 2 4 8 16; do sleep $d; git push -q -u origin "$BR" && break; done

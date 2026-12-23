@@ -7,6 +7,8 @@ import { mesh } from '../../engine/assembly.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge } from './util.js';
+import { buildInterior } from './cockpitInterior.js';
+import { buildSeat, TILT as SEAT_TILT } from './seat.js';
 
 const { X } = FR;
 
@@ -119,6 +121,8 @@ function slopedBox(s0, s1, yb0, yt0, yb1, yt1, z, w) {
     const sv = s0 + (s1 - s0) * u, yb = yb0 + (yb1 - yb0) * u, yt = yt0 + (yt1 - yt0) * u;
     p.setXYZ(i, X(sv), yb + (yt - yb) * v, p.getZ(i) + z);
   }
+  const ix = g.index.array;                                               // (stations run aft, so the map mirrors the box: turn it right side out)
+  for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
   g.computeVertexNormals();
   return g;
 }
@@ -167,112 +171,10 @@ export function buildCockpit(ctx) {
     }, mesh(merge(a), F.canopyFrame()));
   }
 
-  // ------------------------------------------------------------------ cockpit tub, consoles, panel, pedals
-  {
-    const g = [];
-    g.push(box(5.67, -0.05, 0, 2.44, 0.04, 0.9));                                     // floor, s 4.45–6.9
-    // tub side walls from the floor up to just under the canopy sills, which rise aft with the canopy frame's foot
-    for (const side of [1, -1]) g.push(slopedBox(4.66, 6.81, -0.03, sillB(4.66) - 0.05, -0.03, sillB(6.5) - 0.05, side * 0.47, 0.03));
-    g.push(box(6.88, 0.2, 0, 0.03, 0.5, 0.9));                                         // aft wall
-    P('Cockpit tub & floor', {
-      system: 'Crew systems', material: 'Aluminium pressure tub', mass: 85,
-      explode: [0, 0.85, 0],
-      desc: 'The pressurised single-seat cockpit between the forward and aft pressure bulkheads, with the nose-gear well under its floor; pressure and conditioned air come from the environmental control system.',
-    }, mesh(merge(g), F.panel()));
-    for (const side of [1, -1]) {
-      const R = side > 0 ? 'right' : 'left';
-      // the console top runs parallel to the sill, about 0.23 m under it (its forward end, where the stick and
-      // throttles sit, stays where it was)
-      const yT = (sb) => Math.min(0.5, sillB(sb) - 0.23);
-      // (inboard of the tub's side wall, against its inner face)
-      const c = [slopedBox(5.02, 6.22, -0.03, 0.29, -0.03, yT(6.22), side * 0.39, 0.13)];      // (standing on the floor)
-      const sw = [];
-      for (const [s0, l] of [[5.25, 0.22], [5.55, 0.26], [5.88, 0.3]]) { const yy = 0.29 + (yT(6.22) - 0.29) * (s0 - 5.02) / 1.2; sw.push(box(s0, yy + 0.006, side * 0.39, l, 0.012, 0.11)); }
-      P(`${side > 0 ? 'Right' : 'Left'} console`, {
-        system: 'Crew systems', material: 'Composite console, edge-lit control panels', mass: 18,
-        explode: [0, 1.15, 0.75 * side],
-        desc: side > 0
-          ? 'Right-hand console: the side-stick at its forward end, with panels behind it for lights, oxygen and environmental controls (panel layout simplified).'
-          : 'Left-hand console: the throttles at its forward end, with panels for engine start, fuel, the landing gear and the canopy (panel layout simplified).',
-      }, [mesh(merge(c), F.panel()), mesh(merge(sw), F.boxLight())]);
-      void R;
-    }
-    const pn = [];
-    pn.push(new THREE.BoxGeometry(0.06, 0.42, 0.66).rotateZ(PANEL_TILT).translate(X(PANEL_S), 0.35, 0));   // main panel, y 0.14–0.56
-    pn.push(onPanel(0.06, 0, 0.19, 0.2, 0, 0.06));                                                     // centre pedestal between the knees
-    pn.push(box(4.72, 0.555, 0, 0.36, 0.03, 0.62));                                                    // glare shield
-    P('Instrument panel & glare shield', {
-      system: 'Crew systems', material: 'Machined aluminium panel, anti-glare coaming', mass: 30,
-      explode: [0.6, 1.2, 0],
-      desc: 'Carries the four multifunction displays and the integrated control panel. There are no round dials: the two up-front displays double as the standby flight instruments and fuel gauge.',
-    }, mesh(merge(pn), F.panel()));
-    const pd = [];
-    for (const side of [1, -1]) {
-      pd.push(new THREE.BoxGeometry(0.04, 0.22, 0.1).rotateZ(0.35).translate(X(4.78), 0.08, side * 0.17));
-      pd.push(FR.cylX(4.7, 0.02, side * 0.17, 0.14, 0.012, 0.012, 6));                                  // adjustment rail on the floor
-    }
-    P('Rudder pedals', {
-      system: 'Crew systems', material: 'Aluminium pedals on adjustable rails, toe brakes', mass: 6,
-      explode: [0.9, 0.65, 0],
-      desc: 'Yaw and toe-brake inputs go to the vehicle-management computers as electrical signals; the pedals adjust fore and aft to the pilot\'s leg length.',
-    }, mesh(merge(pd), F.boxLight()));
-  }
-
-  // ------------------------------------------------------------------ ACES II ejection seat, by component
-  {
-    const S = SEAT_S;
-    const tilt = 0.3;                                      // seat back leans 17° aft
-    const along = (d, y0 = 0.06) => [X(S + 0.24) - Math.sin(tilt) * d, y0 + Math.cos(tilt) * d];   // point d up the seat back
-    const g = [];
-    g.push(new THREE.BoxGeometry(0.1, 0.95, 0.46).rotateZ(tilt).translate(X(S + 0.24), 0.52, 0));                // back
-    for (const side of [1, -1]) g.push(box(S, 0.08, side * 0.245, 0.5, 0.2, 0.03));                                // seat-pan side frames
-    const cush = [box(S + 0.02, 0.17, 0, 0.42, 0.06, 0.42), new THREE.BoxGeometry(0.06, 0.6, 0.4).rotateZ(tilt).translate(X(S + 0.16), 0.52, 0)];
-    P('ACES II ejection seat', {
-      system: 'Crew systems', material: 'Aluminium seat structure, cushions, harness', mass: 45,
-      explode: [0, 2.0, 0], callout: true, anchor: [X(S + 0.32), 0.42, 0.28],
-      desc: 'A third-generation zero-zero seat: it can save the pilot at zero height and zero airspeed. Pulling the centre handle between the pilot\'s legs starts the sequence — canopy jettison, catapult, rocket, then the parachute. The F-22 kept the existing ACES II after a new seat was dropped during development to save weight and cost.',
-    }, [mesh(merge(g), F.seat()), mesh(merge(cush), F.cushion())]);
-    const r = [];
-    for (const side of [1, -1]) r.push(new THREE.BoxGeometry(0.06, 1.0, 0.045).rotateZ(tilt).translate(X(S + 0.33), 0.5, side * 0.255));
-    P('Seat guide rails', {
-      system: 'Crew systems', material: 'Steel guide rails on the aft cockpit structure, roller slippers on the seat', mass: 12,
-      explode: [0, 2.0, 0.55],
-      desc: 'Two rails fixed to the cockpit structure guide the seat straight up and out during the catapult stroke, so it leaves along a set line clear of the canopy sill.',
-    }, mesh(merge(r), F.steel()));
-    const [hx, hy] = along(0.86);
-    const hb = [new THREE.BoxGeometry(0.2, 0.22, 0.36).rotateZ(tilt).translate(hx, hy, 0), new THREE.BoxGeometry(0.04, 0.16, 0.3).rotateZ(tilt).translate(hx - 0.1, hy, 0)];
-    P('Seat headbox (drogue & main parachute)', {
-      system: 'Crew systems', material: 'Headbox with drogue chute, main canopy and deployment mortar', mass: 14,
-      explode: [0, 2.45, 0],
-      desc: 'Behind the pilot\'s head: a drogue chute that steadies the seat at high speed, and the main parachute, deployed by a mortar once the seat has slowed. Which one opens when depends on the mode the sequencer picks.',
-    }, mesh(merge(hb), F.cushion()));
-    P('Seat survival kit', {
-      system: 'Crew systems', material: 'Rigid seat-pan container: survival radio, water, first aid, life raft', mass: 15,
-      explode: [0.3, 1.55, 0],
-      desc: 'The seat pan is a survival kit the pilot sits on; after ejection it hangs below on a lanyard and carries a radio, water, medical supplies and a life raft for a water landing.',
-    }, mesh(box(S, 0.07, 0, 0.44, 0.13, 0.44), F.yellow()));
-    const [cx, cy] = along(0.36);
-    const cat = [new THREE.CylinderGeometry(0.04, 0.045, 0.8, 14).rotateZ(tilt).translate(cx - 0.08, cy + 0.06, 0)];
-    cat.push(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 16).rotateX(Math.PI / 2).translate(X(S + 0.3), 0.04, 0));   // under-seat rocket motor
-    cat.push(new THREE.CylinderGeometry(0.03, 0.02, 0.06, 12).rotateZ(Math.PI / 2 - 0.6).translate(X(S + 0.28), -0.0, 0));   // nozzle
-    P('Seat catapult & under-seat rocket', {
-      system: 'Crew systems', material: 'Telescoping ballistic catapult, solid-propellant rocket motor', mass: 14,
-      explode: [-0.35, 1.75, 0],
-      desc: 'A gas-driven catapult tube behind the seat back fires first and pushes the seat up its rails; as it leaves them, a rocket motor under the seat burns to carry the pilot high enough for the parachute to open, even from the runway.',
-    }, mesh(merge(cat), F.gun()));
-    const [qx, qy] = along(0.42);
-    P('Seat recovery sequencer', {
-      system: 'Crew systems', material: 'Redundant digital electronic sequencer with crash-data recorder', mass: 3,
-      explode: [0, 1.9, -0.7],
-      desc: 'A fully redundant digital sequencer senses airspeed and altitude, picks one of three recovery modes and fires each stage — drogue, main parachute, seat separation — at the right moment; it also keeps a crash-data record.',
-    }, mesh(new THREE.BoxGeometry(0.12, 0.12, 0.05).rotateZ(tilt).translate(qx + 0.02, qy, -0.245), F.box()));
-    const y = [FR.pipe([[S - 0.26, 0.12, -0.08], [S - 0.31, 0.21, 0], [S - 0.26, 0.12, 0.08]], 0.016, 6, 10), box(S - 0.22, 0.13, 0, 0.1, 0.03, 0.2)];
-    P('Ejection handle', {
-      system: 'Crew systems', material: 'Yellow-and-black loop handle on the seat-pan front', mass: 1,
-      explode: [0.75, 1.75, 0],
-      desc: 'The F-22 has a single ejection handle on the front of the seat between the pilot\'s legs; one pull starts the whole sequence, and the canopy is blown clear before the seat moves.',
-    }, mesh(merge(y), F.yellow()));
-  }
+  // ------------------------------------------------------------------ interior (cockpitInterior.js) and the seat (seat.js)
+  buildInterior({ P, X, slopedBox, sillB, PANEL_S, PANEL_TILT, SEAT_S });
+  buildSeat((n, i, o) => P(n, i.anchor === 'seat' ? { ...i, anchor: [X(SEAT_S + 0.32), 0.42, 0.28] } : i, o),
+    (k, fn) => k.at(X(SEAT_S + 0.2), 0.04, 0, [0, 0, SEAT_TILT], fn));
 
   // ------------------------------------------------------------------ life support: BRAG valve, ABOS, oxygen line from the OBOGS
   {
@@ -337,61 +239,5 @@ export function buildCockpit(ctx) {
     }, [mesh(merge(s), F.suit()), mesh(merge(hm), F.helmet()), mesh(visor, F.visor()), mesh(mask, F.black())]);
   }
 
-  // ------------------------------------------------------------------ HOTAS: side-stick and throttles
-  {
-    const sS = SEAT_S - 0.43;
-    const g = [new THREE.CylinderGeometry(0.018, 0.022, 0.16, 10).translate(X(sS), 0.37, 0.4), box(sS, 0.46, 0.4, 0.06, 0.05, 0.05), box(sS, 0.295, 0.4, 0.1, 0.01, 0.08)];
-    P('Side-stick controller', {
-      system: 'Crew systems', material: 'Force-sensing grip', mass: 3,
-      explode: [0, 1.6, 0.4],
-      desc: 'A right-hand side-stick that barely moves: it senses the pilot\'s force and sends commands to the flight-control computers, with buttons for weapons and sensors under the fingers (hands on throttle and stick, HOTAS).',
-    }, mesh(merge(g), F.black()));
-    const tS = SEAT_S - 0.32;
-    const t = [];
-    for (const dz of [-0.035, 0.035]) t.push(new THREE.BoxGeometry(0.06, 0.12, 0.05).rotateZ(-0.3).translate(X(tS), 0.36, -0.4 + dz));
-    t.push(box(tS, 0.3, -0.4, 0.3, 0.02, 0.14));
-    P('Throttles', {
-      system: 'Crew systems', material: 'Twin throttle grips', mass: 4,
-      explode: [0, 1.6, -0.4],
-      desc: 'Two throttles on the left console, one per F119. Pushing past the military-power detent lights the afterburners.',
-    }, mesh(merge(t), F.black()));
-  }
-
-  // ------------------------------------------------------------------ HUD, ICP, up-front and multifunction displays
-  {
-    const body = [box(4.84, 0.61, 0, 0.24, 0.09, 0.24), box(4.84, 0.665, 0, 0.12, 0.02, 0.2)];
-    const comb = new THREE.BoxGeometry(0.01, 0.2, 0.2).rotateZ(0.5).translate(X(4.98), 0.78, 0);
-    const frame = [FR.pipe([[4.89, 0.668, -0.096], [4.92, 0.69, -0.105], [4.99, 0.86, -0.105]], 0.008, 5, 4), FR.pipe([[4.89, 0.668, 0.096], [4.92, 0.69, 0.105], [4.99, 0.86, 0.105]], 0.008, 5, 4)];   // (standing on the HUD body)
-    P('Head-up display', {
-      system: 'Crew systems', material: 'Projector unit under a holographic combiner glass', mass: 16,
-      explode: [0.7, 1.75, 0],
-      desc: 'A wide-field-of-view monochrome HUD that serves as a primary flight instrument: symbols focused at infinity are projected onto the combiner about 0.6 m in front of the pilot\'s eye, so flight data and targets overlay the outside world.',
-    }, [mesh(merge([...body, ...frame]), F.panel()), mesh(comb, F.hud(), { cast: false })]);
-    const icp = [onPanel(0.495, 0, 0.22, 0.09, 0.035, 0.05)];
-    const keys = [];
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) keys.push(onPanel(0.475 + r * 0.04, -0.08 + c * 0.04, 0.025, 0.025, 0.065, 0.012));
-    const ufd = [onPanel(0.495, 0.17, 0.1, 0.076), onPanel(0.495, -0.17, 0.1, 0.076)];
-    P('Integrated control panel & up-front displays', {
-      system: 'Crew systems', material: 'Keypad panel, two 3 × 4 in colour LCDs', mass: 6,
-      explode: [0.95, 1.5, 0],
-      desc: 'Under the HUD, the integrated control panel (ICP) is the keypad for communication, navigation and autopilot entries. The two 3 × 4 in up-front displays beside it show cautions, warnings and CNI data, and double as the standby flight instruments and fuel gauge.',
-    }, [mesh(merge([...icp, ...keys]), F.panel()), mesh(merge(ufd), F.displayAmber())]);
-    const bez = [onPanel(0.33, 0, 0.23, 0.23, 0.03, 0.025)];
-    P('Primary multifunction display', {
-      system: 'Crew systems', material: '8 × 8 in colour active-matrix LCD with bezel keys', mass: 9,
-      explode: [1.25, 1.2, 0],
-      desc: 'The 8 × 8 in primary display under the ICP shows the fused tactical situation from every sensor: tracks, not raw radar returns, which is what sensor fusion means for the pilot.',
-    }, [mesh(merge(bez), F.panel()), mesh(onPanel(0.33, 0, 0.203, 0.203, 0.045, 0.01), F.display())]);
-    const sb = [], sd = [];
-    for (const [yy, zz] of [[0.31, 0.235], [0.31, -0.235], [0.07, 0]]) {
-      sb.push(onPanel(yy, zz, 0.185, 0.185, 0.03, 0.025));
-      sd.push(onPanel(yy, zz, 0.159, 0.159, 0.045, 0.01));
-    }
-    P('Secondary multifunction displays', {
-      system: 'Crew systems', material: 'Three 6.25 × 6.25 in colour LCDs', mass: 15, count: 3,
-      explode: [1.25, 0.85, 0],
-      desc: 'Three 6.25 × 6.25 in displays around the primary one (left, right, and low in the centre between the knees) show tactical detail, stores management and system pages; with the two up-front displays and the PMFD that makes six colour LCDs.',
-    }, [mesh(merge(sb), F.panel()), mesh(merge(sd), F.display())]);
-  }
   void EYE;
 }

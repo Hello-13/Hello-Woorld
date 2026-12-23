@@ -6,6 +6,7 @@
 // wing root with its hydraulic drive, flexible shafts and linear linkless feed and storage system.
 
 import * as THREE from 'three';
+import { cannon } from './machines.js';
 import { mesh } from '../../engine/assembly.js';
 import { lathe, ogiveProfile } from '../../engine/geometry.js';
 import { F } from './materials.js';
@@ -435,14 +436,7 @@ export function buildWeapons(ctx) {
   {
     const gz = 1.72, gy = 0.0;
     const g = [];
-    // 1.83 m (71.93 in) overall: barrels s 8.55–10.0, rotor housing to s 10.38
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      g.push(FR.cylX(9.275, gy + Math.cos(a) * 0.06, gz + Math.sin(a) * 0.06, 1.45, 0.019, 0.022, 8));
-    }
-    g.push(FR.cylX(8.69, gy, gz, 0.06, 0.09, 0.09, 16));                               // muzzle clamp
-    g.push(FR.cylX(9.72, gy, gz, 0.06, 0.09, 0.09, 16));                               // mid-barrel clamp, aft of the spar lug and frame
-    g.push(FR.cylX(10.19, gy, gz, 0.38, 0.11, 0.09, 16));                              // rotor and housing
+    // 1.83 m (71.93 in) overall: muzzle s 8.55, breech 10.38 (machines.js); feeder and blast trough here
     g.push(new THREE.BoxGeometry(0.26, 0.14, 0.14).translate(X(10.25), gy - 0.05, gz - 0.1));    // feeder / clearing unit
     // muzzle blast trough up to the gun port in the glove skin
     g.push(rectTube([[8.6, 0.045, gz], [8.6, 0.085, gz]], 0.12, 0.2, { n: 2, up: [1, 0, 0] }));
@@ -450,7 +444,7 @@ export function buildWeapons(ctx) {
       system: 'Weapons', material: 'Steel barrels, lightweight composite housing', mass: 92, massSource: 'GD-OTS F-22A 20 mm gun system sheet: 202 lb (91.6 kg)',
       explode: [0.9, 1.35, 1.4], callout: true, anchor: [X(9.4), gy + 0.18, gz],
       desc: 'A six-barrel 20 mm Gatling gun in the right wing root, 1.83 m (71.93 in) long. Mechanically it is an M61A1 with thinner barrels, which cut its weight from 248 lb to 202 lb; its rate is switchable between 4,000 and 6,000 rounds per minute (about 100 per second).',
-    }, mesh(merge(g), F.gun()));
+    }, [((c) => { const h = new THREE.Group(); h.position.set(0, gy, gz); for (const m of c) h.add(m); return h; })(cannon({ muzzle: X(8.55), clampF: X(8.7), clampM: X(9.72), front: X(10.0), breech: X(10.38) })), mesh(merge(g), F.box())]);
     // hydraulic drive behind the breech, geared to the rotor, with a flexible shaft to the conveyor
     let gunDrive = null;
     {

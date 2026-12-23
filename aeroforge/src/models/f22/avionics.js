@@ -12,6 +12,7 @@ import { naca00 } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab } from './util.js';
+import { radarArray, radarMount, ELEMENTS } from './radar.js';
 
 const { X, lerp } = FR;
 const SM = FR.M;               // fuselage station map (FR.M; M is the shared materials here)
@@ -102,37 +103,25 @@ export function buildAvionics(ctx) {
     // forward and up, so it never squares up to a radar ahead (Wikipedia: "tilted back for stealth")
     const tilt = 20 * FR.DEG;
     const at = (s0) => X(s0);
-    const face = new THREE.CircleGeometry(1, 48).scale(0.45, 0.31, 1).rotateY(Math.PI / 2).rotateZ(tilt).translate(at(SM(2.35)), -0.03, 0);
-    const back = new THREE.CylinderGeometry(1, 1, 0.06, 48).rotateX(Math.PI / 2).scale(0.45, 0.31, 1).rotateY(Math.PI / 2).rotateZ(tilt).translate(at(SM(2.385)), -0.03, 0);
-    // tile rows: thin strips that read as the subarrays of transmit/receive modules
-    const rows = [];
-    for (let k = -6; k <= 6; k++) {
-      const yy = k * 0.05;
-      const half = 0.45 * Math.sqrt(Math.max(0, 1 - (yy / 0.31) ** 2));
-      if (half < 0.05) continue;
-      rows.push(new THREE.BoxGeometry(0.004, 0.006, half * 2).translate(0, yy, 0));
-    }
-    const grid = merge(rows).rotateZ(tilt).translate(at(SM(2.345)), -0.03, 0);
+    // the array's own frame: x out of the face, leaning back with it (radar.js)
+    const held = (objs, sx) => { const g = new THREE.Group(); g.position.set(at(sx), -0.03, 0); g.rotation.z = tilt; for (const o of objs) g.add(o); return g; };
     P('AN/APG-77 AESA array', {
-      system: 'Sensors', material: 'Gallium-arsenide transmit/receive modules on a cooled backplane', mass: 220,
+      system: 'Sensors', material: '1,956 gallium-arsenide transmit/receive modules on liquid-cooled slats', mass: 220,
       explode: [2.5, 0.35, 0], callout: true, anchor: [X(SM(2.4)), 0.2, 0.1],
       desc: 'About 1,956 thumb-sized transmit/receive modules (the most cited figure; sources range ~1,900–2,000) steer the beam electronically in microseconds with no moving antenna. The fixed array is tilted back, face looking slightly up, so it never squares up to another radar.',
-    }, [mesh(face, F.array()), mesh(back, F.alu()), mesh(grid, F.tile(), { cast: false })]);
+    }, held(radarArray(), SM(2.35)));
     // mount: ring frame behind the array, struts back to the radar bulkhead (s 2.55)
-    const m = [];
-    const ringC = V(at(SM(2.42)), -0.03, 0);
-    m.push(new THREE.TorusGeometry(1, 0.03, 6, 48).scale(0.4, 0.27, 1).rotateY(Math.PI / 2).rotateZ(tilt).translate(ringC.x, ringC.y, ringC.z));
-    for (const [yy, zz] of [[0.2, 0.25], [0.2, -0.25], [-0.22, 0.25], [-0.22, -0.25]]) {
-      // a point on the tilted ring plane at local (yy, zz) → its station, then a strut aft to the bulkhead
-      const lx = -yy * Math.sin(tilt), ly = yy * Math.cos(tilt);
-      const p = [FR.SN - (ringC.x + lx), ringC.y + ly, zz];
-      m.push(FR.pipe([p, [SM(2.53), p[1], zz]], 0.025, 6, 2));
+    // struts from the ring back to the bulkhead, in the array's frame
+    const struts = [];
+    for (const [yy, zz] of [[0.2, 0.3], [0.2, -0.3], [-0.22, 0.28], [-0.22, -0.28]]) {
+      const dx = at(SM(2.53)) - at(SM(2.35)), wy = yy * Math.cos(tilt) - 0.2 * Math.sin(tilt);      // level run aft at the ring's height
+      struts.push([[-0.2, yy, zz], [dx * Math.cos(tilt) + wy * Math.sin(tilt), -dx * Math.sin(tilt) + wy * Math.cos(tilt), zz]]);
     }
     P('APG-77 array mount & coolant manifold', {
       system: 'Sensors', material: 'Aluminium mount, PAO manifold', mass: 40,
       explode: [2.0, 0.35, 0],
       desc: 'Holds the array at its fixed tilt off the radar bulkhead and feeds liquid coolant to the cold plates behind the modules — an AESA turns much of its power into heat.',
-    }, mesh(merge(m), F.alu()));
+    }, held(radarMount(struts), SM(2.35)));
     P('APG-77 receiver / exciter & power supply', {
       system: 'Sensors', material: 'Radar receiver, exciter and power-supply modules', mass: 60,
       explode: [1.6, 0.85, 0],

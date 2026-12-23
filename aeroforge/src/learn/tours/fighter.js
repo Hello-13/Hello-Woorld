@@ -128,7 +128,7 @@ export default [
     body: 'One pilot sits on an ACES II zero-zero seat — catapult, rocket, parachutes and a digital sequencer — under a frameless canopy, side-stick right, throttles left. OBOGS and a BRAG valve feed oxygen; six displays show one fused picture.',
     key: 'The canopy is quoted as 140 × 45 × 27 in and 360 lb, yet spans 2.85 m in side view; gold film reflects radar.',
     focus: ['Canopy', 'Canopy sill frame & seals', 'Canopy actuator & jettison rockets', 'Cockpit tub & floor', 'Right console', 'Left console', 'Instrument panel & glare shield',
-      'Rudder pedals', 'ACES II ejection seat', 'Seat guide rails', 'Seat headbox (drogue & main parachute)', 'Seat survival kit', 'Seat catapult & under-seat rocket',
+      'Rudder pedals', 'ACES II ejection seat', 'Seat guide rails', 'Seat headbox (drogue & main parachute)', 'Seat survival kit', 'Rocket catapult (CKU-5) & STAPAC pitch rocket',
       'Seat recovery sequencer', 'Ejection handle', 'BRAG valve & oxygen hoses', 'Automatic backup oxygen system (ABOS)', 'OBOGS oxygen concentrator', 'Pilot',
       'Side-stick controller', 'Throttles', 'Landing-gear handle', 'Canopy & emergency jettison controls', 'Head-up display', 'Integrated control panel & up-front displays',
       'Primary multifunction display', 'Secondary multifunction displays'],

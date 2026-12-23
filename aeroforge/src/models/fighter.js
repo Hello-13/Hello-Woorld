@@ -20,6 +20,7 @@ import { buildWeapons } from './f22/weapons.js';
 import { buildGear } from './f22/gear.js';
 import { buildCockpit } from './f22/cockpit.js';
 import { buildAccess } from './f22/access.js';
+import { refitAll } from './f22/refits.js';
 import { buildThermal } from './f22/thermal.js';
 import { buildWiring } from './f22/wiring.js';
 
@@ -99,6 +100,7 @@ export function buildFighter() {
   buildThermal(ctx);
   buildWiring(ctx);
   buildAccess(ctx);
+  refitAll(A.parts);             // the boxed equipment becomes real units, each inside its own envelope (f22/refits.js)
 
   // ------------------------------------------------------------------ markings (projected decals)
   attitude.updateMatrixWorld(true);
