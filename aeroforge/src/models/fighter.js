@@ -21,6 +21,7 @@ import { buildGear } from './f22/gear.js';
 import { buildCockpit } from './f22/cockpit.js';
 import { buildAccess } from './f22/access.js';
 import { refitAll } from './f22/refits.js';
+import { choreograph, APART, INSIDE } from './f22/explode.js';
 import { buildThermal } from './f22/thermal.js';
 import { buildWiring } from './f22/wiring.js';
 
@@ -101,6 +102,7 @@ export function buildFighter() {
   buildWiring(ctx);
   buildAccess(ctx);
   refitAll(A.parts);             // the boxed equipment becomes real units, each inside its own envelope (f22/refits.js)
+  choreograph(A.parts);          // the order and paths of the exploded view (f22/explode.js)
 
   // ------------------------------------------------------------------ markings (projected decals)
   attitude.updateMatrixWorld(true);
@@ -244,6 +246,8 @@ export function buildFighter() {
     attitude,
     parts: A.parts,
     view: { dir: [1.05, 0.5, 1.15], fill: 1.0 },
+    apart: APART,
+    inside: INSIDE,
     // Showroom fill for this jet: the look's hemisphere is near black below the horizon, which left every face turned
     // down or away from the key (the sides below the chine, trunks, belly, the far fin) black. A grey bounce from the
     // floor and a dimmer, neutral sky keep the grey paint grey all round, as in daylight photos; a slightly softer key

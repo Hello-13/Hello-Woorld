@@ -63,11 +63,23 @@ export class Assembly {
   }
 }
 
+const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (x * 6 - 15) + 10));
+
+/**
+ * Offset of a part at exploded-view factor t (0 assembled … 1 fully apart), added to `out`. A part with a
+ * `track` moves in stages — [[t0, t1, x, y, z], …], each move easing in over its own window — so a vehicle can
+ * come apart in the order it is really taken apart; one without slides straight along its `explode` vector.
+ */
+export function explodeOffset(info, t, out) {
+  if (!info.track) return out.addScaledVector(info.explode, t);
+  for (const [t0, t1, x, y, z] of info.track) { const k = ease((t - t0) / (t1 - t0)); out.x += x * k; out.y += y * k; out.z += z * k; }
+  return out;
+}
+
 /** Apply an exploded-view factor (0 = assembled, 1 = fully exploded) to a parts list. */
 export function applyExplode(parts, t) {
   for (const p of parts) {
-    const info = p.userData.part;
     if (!p.userData.base) p.userData.base = p.position.clone();
-    p.position.copy(p.userData.base).addScaledVector(info.explode, t);
+    explodeOffset(p.userData.part, t, p.position.copy(p.userData.base));
   }
 }

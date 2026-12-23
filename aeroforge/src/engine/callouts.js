@@ -42,7 +42,37 @@ export class Callouts {
       part.add(obj);
       this.objects.push({ obj, el, part, text: el.querySelector('.callout-text'), line: el.querySelector('.callout-line'), slot: -1 });
     }
+    // captions: what each cluster of the open exploded view is (vehicle.apart.captions: [part name, title, note])
+    this.apart = false;
+    const box = new THREE.Box3(), one = new THREE.Box3();
+    for (const [name, title, note] of vehicle.apart?.captions || []) {
+      const part = vehicle.parts.find((p) => p.name === name);
+      if (!part) continue;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'callout is-caption';
+      el.innerHTML = '<span class="callout-dot"></span><span class="callout-line"></span><span class="callout-text"><b></b><i></i></span>';
+      el.querySelector('b').textContent = title; el.querySelector('i').textContent = note;
+      el.addEventListener('click', (e) => { e.stopPropagation(); this.onClick(part); });
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      part.updateWorldMatrix(true, true);
+      box.makeEmpty();
+      part.traverse((o) => { if (!o.isMesh || o.userData.fx) return; o.geometry.computeBoundingBox(); box.union(one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); });
+      const obj = new CSS2DObject(el);
+      obj.position.copy(part.worldToLocal(box.getCenter(new THREE.Vector3())));
+      obj.center.set(0, 0);
+      part.add(obj);
+      this.objects.push({ obj, el, part, caption: true, text: el.querySelector('.callout-text'), line: el.querySelector('.callout-line'), slot: -1 });
+    }
     this.setVisible(this.visible);
+  }
+
+  /** Captions show while the exploded view is fully open, in place of the part labels. Returns true if that changed. */
+  setApart(on) {
+    if (on === this.apart) return false;
+    this.apart = on;
+    this.setVisible(this.visible);
+    return true;
   }
 
   clear() {
@@ -55,7 +85,8 @@ export class Callouts {
 
   setVisible(v) {
     this.visible = v;
-    for (const o of this.objects) o.obj.visible = v && !this.muted && (!this.filter || this.filter.has(o.part));
+    const caps = this.apart && !this.filter;
+    for (const o of this.objects) o.obj.visible = o.caption ? caps && !this.muted : v && !this.muted && !(caps && this.objects.some((q) => q.caption)) && (!this.filter || this.filter.has(o.part));
   }
 
   /** Temporarily hide every callout (e.g. while another label layer is showing). */

@@ -6,7 +6,7 @@ import { Stage, solidBounds } from './engine/stage.js';
 import { RenderModes, MODES } from './engine/modes.js';
 import { Picker } from './engine/picking.js';
 import { Callouts } from './engine/callouts.js';
-import { applyExplode } from './engine/assembly.js';
+import { applyExplode, explodeOffset } from './engine/assembly.js';
 import { triangleCount } from './engine/geometry.js';
 import { INFERNO_CSS } from './engine/effects.js';
 import { LOOKS } from './engine/environment.js';
@@ -219,10 +219,53 @@ async function start() {
   };
 
   // ------------------------------------------------------------------ tools
-  explodeInput.addEventListener('input', () => { app.explodeTarget = +explodeInput.value / 100; explodeOut.textContent = `${explodeInput.value} %`; });
+  explodeInput.addEventListener('input', () => { app.explodePlay = null; app.explodeTarget = +explodeInput.value / 100; explodeOut.textContent = `${explodeInput.value} %`; syncPlay(); });
+  const explodePlayBtn = $('explode-play');
+  const syncPlay = () => { const open = app.explodeTarget > 0.5; explodePlayBtn.setAttribute('aria-label', open ? 'Put it back together' : 'Take it apart'); explodePlayBtn.classList.toggle('is-open', open); };
+  /** Run the exploded view from where it is to x at the pace of a sequence (whole span: EXPLODE_TIME s). */
+  const EXPLODE_TIME = 7;
+  const playExplode = (x) => {
+    if (stage.reducedMotion) { setExplode(x); return; }
+    app.explodeTarget = x; app.explodePlay = x;
+    syncPlay();
+  };
+  explodePlayBtn.addEventListener('click', () => playExplode(app.explodeTarget > 0.5 ? 0 : 1));
+  /** World boxes of every part at exploded-view factor x, from their rest boxes (measured once) and their offsets. */
+  const partBoxes = (v, x) => {
+    const keep = v.root.position.y;
+    if (!v._restBoxes) {
+      applyExplode(v.parts, 0); v.root.position.y = v._baseY;
+      v._restBoxes = v.parts.map((p) => ({ info: p.userData.part, box: solidBounds(p) })).filter((q) => !q.box.isEmpty());
+      applyExplode(v.parts, app.explode); v.root.position.y = keep; v.root.updateMatrixWorld(true);
+    }
+    const o = stage.camera.position.clone();
+    return v._restBoxes.map(({ info, box }) => { explodeOffset(info, x, o.set(0, 0, 0)); o.y += v.explodeLift * x; return box.clone().translate(o.multiplyScalar(v._fitScale)); });
+  };
+  /** Move the camera with the sequence: same direction and same relative zoom, re-centred and scaled to the spread. */
+  const followExplode = (v, x0, x1) => {
+    app.apart = Math.min(1, Math.max(0, (x1 - 0.05) / 0.3));            // the title copy clears as the vehicle opens
+    document.body.classList.toggle('is-apart', app.apart > 0.15 && !tour.active && !quiz.active);
+    if (tour.active || quiz.active || film?.active || app.orbit || app.selected || stage.tween) { updateViewShift(); return; }
+    const cam = stage.camera, tgt = stage.controls.target, dir = cam.position.clone().sub(tgt), dist = dir.length() || 1;
+    dir.divideScalar(dist);
+    const a = stage.fitBoxes(partBoxes(v, x0), dir);
+    updateViewShift();
+    // played, the camera also swings round to the vehicle's best view of its insides (and back to the hero view)
+    if (app.explodePlay != null && v.apart?.view) {
+      const goal = cam.position.clone().set(...(app.explodeTarget > 0.5 ? v.apart.view : v.view.dir)).normalize();
+      const left = Math.abs(app.explodeTarget - x1), k = Math.min(1, Math.abs(x1 - x0) / Math.max(left + Math.abs(x1 - x0), 1e-4)) * 1.6;
+      const az0 = Math.atan2(dir.x, dir.z), el0 = Math.asin(dir.y); let da = Math.atan2(goal.x, goal.z) - az0; da = Math.atan2(Math.sin(da), Math.cos(da));
+      const az = az0 + da * Math.min(1, k), el = el0 + (Math.asin(goal.y) - el0) * Math.min(1, k);
+      dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    }
+    const b = stage.fitBoxes(partBoxes(v, x1), dir);
+    tgt.add(b.target.sub(a.target));
+    cam.position.copy(tgt).addScaledVector(dir, Math.min((dist * b.dist) / a.dist, stage.controls.maxDistance * 0.98));
+  };
   const setExplode = (x, { instant = false } = {}) => {
-    app.explodeTarget = x;
+    app.explodeTarget = x; app.explodePlay = null; syncPlay();
     if (instant && app.current) {
+      app.apart = 0; document.body.classList.remove('is-apart');
       app.explode = x;
       applyExplode(app.current.parts, x);
       app.current.root.position.y = app.current._baseY + app.current.explodeLift * x * app.current._fitScale;
@@ -290,7 +333,7 @@ async function start() {
     const w = Math.max(1, stage.container.clientWidth), h = Math.max(1, stage.container.clientHeight);
     if (app.filming) { stage.setViewShift(0, 0); stage.frameCover = 0; stage.frameCoverY = 68 / h; return; }   // Film hides the chrome: the whole frame is the shot
     const right = dossierOpen() ? dossier.offsetWidth / w : 0;
-    const left = tour.active || quiz.active ? 0.15 : dossierOpen() ? (app.orbit ? 0.13 : 0.07) : 0.14;
+    const left = tour.active || quiz.active ? 0.15 : (dossierOpen() ? (app.orbit ? 0.13 : 0.07) : 0.14) * (1 - (app.apart || 0));
     // The colour legend (Systems / Thermal / Pressure) narrows the free view's framing but does not
     // shift it: shifting would push the subject under the hero copy. Tour steps frame themselves
     // around the legend, so it does not count there.
@@ -756,6 +799,7 @@ async function start() {
     renderLooks();
     stage.setVehicle(v, { reveal: true });
     if (v._baseY == null) v._baseY = v.root.position.y;
+    v.spread = () => (app.explode > 0.02 && !tour.active ? partBoxes(v, app.explode) : null);
     section.attach(v, app.explode, { vertical: f.id === 'rocket', nose: SECTION_NOSE[f.id] || 'nose' });
     syncModeButtons();
     if (app.mode === 'pressure' && !v.aero) setMode('studio', { quiet: true });
@@ -832,7 +876,7 @@ async function start() {
     if (f) { select(f.id); return; }
     const k = e.key.toLowerCase();
     if (k === 'm') setMode(MODES[(MODES.indexOf(app.mode) + 1) % MODES.length]);
-    else if (k === 'x') setExplode(app.explodeTarget > 0.5 ? 0 : 1);
+    else if (k === 'x') playExplode(app.explodeTarget > 0.5 ? 0 : 1);
     else if (k === 'l') labelsBtn.click();
     else if (k === 'r') resetBtn.click();
     else if (k === 'f') { if (e.shiftKey) { if (document.fullscreenEnabled) toggleFull(); } else toggleFilm(); }
@@ -853,10 +897,16 @@ async function start() {
     const v = app.current;
     if (!v) return;
     if (Math.abs(app.explode - app.explodeTarget) > 1e-4) {
-      app.explode += (app.explodeTarget - app.explode) * (1 - Math.exp(-dt * (stage.reducedMotion ? 60 : 7)));
-      if (Math.abs(app.explode - app.explodeTarget) < 1e-3) app.explode = app.explodeTarget;
+      const x0 = app.explode;
+      if (app.explodePlay != null) {
+        const d = app.explodeTarget - x0;                       // played: a steady clock, each part easing in its own window
+        app.explode = x0 + Math.sign(d) * Math.min(Math.abs(d), Math.min(dt, 0.1) / EXPLODE_TIME);
+        explodeInput.value = String(Math.round(app.explode * 100)); explodeOut.textContent = `${explodeInput.value} %`;
+      } else app.explode += (app.explodeTarget - x0) * (1 - Math.exp(-dt * (stage.reducedMotion ? 60 : 7)));
+      if (Math.abs(app.explode - app.explodeTarget) < 1e-3) { app.explode = app.explodeTarget; app.explodePlay = null; }
       applyExplode(v.parts, app.explode);
       v.root.position.y = v._baseY + v.explodeLift * app.explode * v._fitScale;
+      followExplode(v, x0, app.explode);
     }
     v.update?.(dt, t);
     modes.tick(t);
@@ -880,7 +930,13 @@ async function start() {
     } else if (tourStep) { tourStep = null; tourFocus = null; if (!film.active) stage.setFocus(null); }
     calloutAcc += dt;
     // labels on, or a tour step showing its parts; every frame while the camera flies or the view eases
-    if (callouts.visible && (calloutAcc > 0.1 || stage.tween || stage.shifting)) {
+    // parts sealed inside a whole, opaque vehicle are not drawn (by layer, so bounds and picking logic never notice)
+    if (v.inside) {
+      const seal = app.explode < 0.002 && (app.mode === 'studio' || app.mode === 'thermal' || app.mode === 'pressure') && !section.enabled && !app.selected && !app.isolated && !tour.active && !quiz.active;
+      if (seal !== v._sealed) { v._sealed = seal; for (const p of v.parts) if (v.inside.test(p.name)) p.traverse((o) => { if (o.isMesh) o.layers.set(seal ? 31 : 0); }); }
+    }
+    if (callouts.setApart(!!v.apart && app.explode > 0.86 && !tour.active && !quiz.active && !film?.active && !app.orbit && !app.selected && !narrow())) calloutAcc = 1;
+    if ((callouts.visible || callouts.apart) && (calloutAcc > 0.1 || stage.tween || stage.shifting)) {
       const box = stage.labels.domElement;
       // a label shown for the first time is measured once it renders: lay out again next frame
       calloutAcc = callouts.layout(stage.camera, box.clientWidth, box.clientHeight) ? 1 : 0;

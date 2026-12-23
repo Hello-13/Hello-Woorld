@@ -560,6 +560,40 @@ export class Stage {
     return { tanV: t * (1 - (this.frameCoverY || 0)), tanH: t * this.camera.aspect * (1 - (this.frameCover || 0)) };
   }
 
+  /** Distance from target, looking back along dir (unit), at which every corner of a box is inside the frame. */
+  fitDistance(box, target, dir) {
+    const { tanV, tanH } = this.frameTan();
+    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right).normalize(), c = new THREE.Vector3();
+    let need = 0;
+    for (let i = 0; i < 8; i++) {
+      c.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target);
+      const z = c.dot(dir);
+      need = Math.max(need, z + Math.abs(c.dot(right)) / tanH, z + Math.abs(c.dot(up)) / tanV);
+    }
+    return need;
+  }
+
+  /** Framing for a set of boxes seen from dir (unit, target → camera): the target that centres them and the distance
+   *  at which all of them are inside the frame. */
+  fitBoxes(boxes, dir) {
+    const { tanV, tanH } = this.frameTan(), right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right).normalize();
+    const P = [], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], c = new THREE.Vector3();
+    for (const b of boxes) for (let i = 0; i < 8; i++) {
+      c.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+      const q = [c.dot(right), c.dot(up), c.dot(dir)];
+      P.push(q); for (let k = 0; k < 3; k++) { if (q[k] < lo[k]) lo[k] = q[k]; if (q[k] > hi[k]) hi[k] = q[k]; }
+    }
+    // perspective makes the near side larger: slide the centre until both edges need the same distance
+    const mid = lo.map((v, k) => (v + hi[k]) / 2);
+    const need = (k, m, tan, s) => { let d = 0; for (const q of P) d = Math.max(d, q[2] - mid[2] + (s * (q[k] - m)) / tan); return d; };
+    for (const [k, tan] of [[0, tanH], [1, tanV]]) for (let n = 0; n < 6; n++) mid[k] += ((need(k, mid[k], tan, 1) - need(k, mid[k], tan, -1)) * tan) / 2;
+    const dist = Math.max(need(0, mid[0], tanH, 1), need(0, mid[0], tanH, -1), need(1, mid[1], tanV, 1), need(1, mid[1], tanV, -1), 0.1);
+    return { target: new THREE.Vector3().addScaledVector(right, mid[0]).addScaledVector(up, mid[1]).addScaledVector(dir, mid[2]), dist: dist * 1.04 };
+  }
+
   applyViewShift() {
     const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
     const f = this._shift || 0, fy = this._shiftY || 0;
@@ -716,19 +750,11 @@ export class Stage {
     if (this.env?.sky?.visible) { dir.y = Math.min(dir.y, 0.12); dir.normalize(); }
     const target = box.getCenter(new THREE.Vector3());
     if (vehicle.view.targetY != null) target.y = vehicle.view.targetY;
-    // exact fit: the distance at which every corner of the bounding box sits inside the frame
-    const { tanV, tanH } = this.frameTan();
-    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
-    const up = new THREE.Vector3().crossVectors(dir, right).normalize();
-    let need = 0;
-    const c = new THREE.Vector3();
-    for (let i = 0; i < 8; i++) {
-      c.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target);
-      const z = c.dot(dir);
-      need = Math.max(need, z + Math.abs(c.dot(right)) / tanH, z + Math.abs(c.dot(up)) / tanV);
-    }
+    const need = this.fitDistance(box, target, dir);
     const dist = need * 1.06 * (vehicle.view.fill || 1);
-    const pos = target.clone().addScaledVector(dir, Math.min(dist, this.controls.maxDistance * 0.92));
+    const apart = vehicle.spread?.();              // boxes of its parts while the exploded view is open
+    if (apart) { const f = this.fitBoxes(apart, dir); target.copy(f.target); this._apartDist = f.dist; }
+    const pos = target.clone().addScaledVector(dir, Math.min(apart ? this._apartDist : dist, this.controls.maxDistance * 0.92));
     if (reveal && animate && !this.reducedMotion) {
       const start = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.75);
       start.y = Math.max(0.04, start.y * 0.35);

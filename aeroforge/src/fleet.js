@@ -15,7 +15,7 @@ const vehicle = (id, model, build, lab, mount, rest) => ({
 });
 
 export const FLEET = [
-  vehicle('fighter', 'fighter.js', 'buildFighter', 'fighterLab.js', 'mountFighterLab', { labName: 'Flight envelope', lift: 1.4, looks: ['showroom', 'hangar'], stats: [['2.25', 'Mach', 'Top speed'], ['19.8', 'km', 'Service ceiling'], ['+9', 'g', 'Load limit']] }),
+  vehicle('fighter', 'fighter.js', 'buildFighter', 'fighterLab.js', 'mountFighterLab', { labName: 'Flight envelope', lift: 3.6, looks: ['showroom', 'hangar'], stats: [['2.25', 'Mach', 'Top speed'], ['19.8', 'km', 'Service ceiling'], ['+9', 'g', 'Load limit']] }),
   vehicle('helicopter', 'helicopter.js', 'buildHelicopter', 'heliLab.js', 'mountHeliLab', { labName: 'Rotor performance', lift: 1.2, looks: ['showroom', 'hangar'], stats: [['16.36', 'm', 'Rotor diameter'], ['2 × 1,994', 'shp', 'Engines'], ['9,979', 'kg', 'Max take-off']] }),
   vehicle('uav', 'uav.js', 'buildUAV', 'uavLab.js', 'mountUavLab', { labName: 'Mission endurance', lift: 1.2, looks: ['showroom', 'hangar'], stats: [['27', 'h', 'Endurance'], ['15.2', 'km', 'Ceiling'], ['1,700', 'kg', 'Payload']] }),
   vehicle('turbofan', 'turbofan.js', 'buildTurbofan', 'engineLab.js', 'mountEngineLab', { labName: 'Brayton cycle', lift: 0.8, looks: ['showroom', 'hangar'], stats: [['514', 'kN', 'Take-off thrust'], ['3.25', 'm', 'Fan diameter'], ['42', ': 1', 'Pressure ratio']] }),
