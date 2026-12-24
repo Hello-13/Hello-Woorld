@@ -251,3 +251,6 @@ npm test
 Screenshots use the scratchpad harness (`shot.mjs`): it serves the app, runs JavaScript steps
 and saves a PNG. Inspect Studio, X-ray, Blueprint, Systems and Exploded views, the guided tour
 and the lab, and read the console output it prints for errors.
+
+The artifact host does not serve `.exr`: stage a build with `node tools/harness/artifact-build.mjs <dir>` (from the
+repository root) and upload from there, never straight from the source tree.
