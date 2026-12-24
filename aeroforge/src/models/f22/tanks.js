@@ -124,9 +124,16 @@ export function tankBody(geo, { ribs = 0.4, stringers = 0.17, depth = 0.012, cov
   // corners: a sealant fillet and a flange either side
   const E = new Map();
   T.forEach((t, k) => { for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], key = a < b ? a * 1e6 + b : b * 1e6 + a; const e = E.get(key); if (e) e.f.push(k); else E.set(key, { a, b, f: [k] }); } });
-  for (const { a, b, f } of E.values()) {
-    if (f.length !== 2 || fn[f[0]].dot(fn[f[1]]) > 0.75) continue;
+  const sharp = [...E.values()].filter(({ f }) => f.length === 2 && fn[f[0]].dot(fn[f[1]]) <= 0.75), at = new Map();
+  for (const e of sharp) for (const i of [e.a, e.b]) { const l = at.get(i); if (l) l.push(e); else at.set(i, [e]); }
+  // (where a loft changes from one outline to another its triangles meet in a zig-zag: short edges that nothing carries on)
+  const goesOn = (e, i) => { const d = P[e.a === i ? e.b : e.a].clone().sub(P[i]).normalize(); return at.get(i).some((o) => o !== e && P[o.a === i ? o.b : o.a].clone().sub(P[i]).normalize().dot(d) < -0.8); };
+  for (const e of sharp) {
+    const { a, b, f } = e;
+    if (P[a].distanceTo(P[b]) < 0.16 && !goesOn(e, a) && !goesOn(e, b)) continue;
     const A = P[a], B = P[b], d = B.clone().sub(A), L = d.length(); d.normalize();
+    // (a loft's slivers are not corners: both faces must be wide enough to carry a flange)
+    if (f.some((k) => { const c = P[T[k].find((i) => i !== a && i !== b)].clone().sub(A); return c.addScaledVector(d, -c.dot(d)).length() < 0.013; })) continue;
     for (const k of f) {
       const n = fn[k], c = T[k].find((i) => i !== a && i !== b), s = n.clone().cross(d); if (s.dot(P[c].clone().sub(A)) < 0) s.negate();
       const w = Math.min(0.024, Math.abs(P[c].clone().sub(A).dot(s)) * 0.9), A1 = A.clone().addScaledVector(s, w), B1 = B.clone().addScaledVector(s, w), dn = n.clone().multiplyScalar(-depth * 1.1);

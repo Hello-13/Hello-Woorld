@@ -8,7 +8,7 @@ import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { merge, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
+import { merge, rectTube, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
 
 const { X, P3, lerp, DEG, smooth } = FR;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -958,17 +958,25 @@ export function buildAirframe(ctx) {
     }, h.pivot));
     anim.rudder.push({ side, h });
 
-    const secs = [0, 0.33, 0.66, 0.95].map((e) => {
+    const secs = [0, 0.135, 0.27, 0.405, 0.54, 0.675, 0.81, 0.95].map((e) => {
       const le = [lerp(vRoot.le[0], vTip.le[0], e), 0, lerp(0, T.span, e)];
       return { le, chord: lerp(T.rootC, T.tipC, e), t: lerp(0.045, 0.035, e) };
     });
     const g = [];
-    for (const f of [0.12, 0.4, 0.68]) g.push(sparWeb(secs, f, 0.016, 0.88, naca00));
-    for (const sec of secs) g.push(ribPlate(sec, 0.12, 0.68, 0.012, 0.86, naca00));
+    // composite front and intermediate spars with their caps, ribs with lightening holes, and a titanium rear spar whose
+    // root lugs, like the other spars', carry the fin's bending into the boom
+    const SPARS = [0.12, 0.26, 0.4, 0.54, 0.68], rear = [];
+    const cap = (f, w, h) => { const o = []; for (const s of [1, -1]) o.push(rectTube(secs.map((q) => V(X(q.le[0] - f * q.chord), q.le[1] + s * (naca00(f, q.t) * q.chord * 0.88 - h), q.le[2])), h * 2, w)); return o; };
+    for (const f of SPARS) (f === 0.68 ? rear : g).push(sparWeb(secs, f, f === 0.68 ? 0.022 : 0.012, 0.88, naca00), ...cap(f, 0.03, 0.005));
+    for (const sec of secs) g.push(ribPlate(sec, 0.12, 0.68, 0.008, 0.86, naca00, SPARS));
+    for (const f of SPARS) for (const s of [1, -1]) {
+      const q = secs[0], h = naca00(f, q.t) * q.chord * 0.88, x = q.le[0] - f * q.chord;
+      rear.push(new THREE.BoxGeometry(0.05, 0.02, 0.2).translate(x, s * (h - 0.012), 0.02), new THREE.CylinderGeometry(0.03, 0.03, 0.026, 20).translate(x, s * (h - 0.012), -0.08));
+    }
     place(P(`Fin box (${R})`, {
       system: 'Structure', material: 'Composite front and intermediate spars, titanium rear spar, composite ribs, titanium root fittings', mass: 140, explode: [-0.9, 1.4, 0.75 * side],
       desc: 'Spars and ribs make each fin a stiff torque box, bolted at its root to the aft boom. The rear spar was changed from composite to titanium during development to cure fin buffet at high angle of attack.',
-    }, mesh(merge(g), F.composite())));
+    }, [mesh(merge(g), F.composite()), mesh(merge(rear), F.ti())]));
 
     // in the fin's local frame: chord along −x, span along +z, thickness along y
     const act = [new THREE.CylinderGeometry(0.028, 0.03, 0.56, 10).rotateX(Math.PI / 2).translate(-T.rootC * 0.64, 0, 0.36)];

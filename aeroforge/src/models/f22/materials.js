@@ -73,7 +73,7 @@ export const F = {
   brake: () => std('f22.brake', { color: 0x24262a, roughness: 0.7, metalness: 0.3 }),
   // integral tanks: epoxy fuel-tank primer on the panels, bare machined flanges, brown polysulphide sealant on the joints
   tank: () => std('f22.tank', { color: 0x8f9660, roughness: 0.62, metalness: 0.05 }),
-  tankRib: () => std('f22.tankRib', { color: 0xa9adb0, roughness: 0.4, metalness: 0.85 }),
+  tankRib: () => std('f22.tankRib', { color: 0x9a9ea1, roughness: 0.58, metalness: 0.6 }),
   sealant: () => std('f22.sealant', { color: 0x5b3a22, roughness: 0.55, metalness: 0 }),
   // the inside of a composite skin: bare carbon / bismaleimide laminate, and the stiffeners cured onto it
   laminate: () => std('f22.laminate', { color: 0x26292c, roughness: 0.5, metalness: 0.1 }),

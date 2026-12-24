@@ -42,10 +42,11 @@ export class Callouts {
       part.add(obj);
       this.objects.push({ obj, el, part, text: el.querySelector('.callout-text'), line: el.querySelector('.callout-line'), slot: -1 });
     }
-    // captions: what each cluster of the open exploded view is (vehicle.apart.captions: [part name, title, note])
+    // captions: what each cluster of the open exploded view is (vehicle.apart.captions: [part name, title, note, where in its
+    // bounding box the dot goes, if not the middle])
     this.apart = false;
     const box = new THREE.Box3(), one = new THREE.Box3();
-    for (const [name, title, note] of vehicle.apart?.captions || []) {
+    for (const [name, title, note, aim = [0.5, 0.5, 0.5]] of vehicle.apart?.captions || []) {
       const part = vehicle.parts.find((p) => p.name === name);
       if (!part) continue;
       const el = document.createElement('button');
@@ -57,9 +58,17 @@ export class Callouts {
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
       part.updateWorldMatrix(true, true);
       box.makeEmpty();
-      part.traverse((o) => { if (!o.isMesh || o.userData.fx) return; o.geometry.computeBoundingBox(); box.union(one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); });
+      const pts = [];
+      part.traverse((o) => { if (!o.isMesh || o.userData.fx) return; o.geometry.computeBoundingBox(); box.union(one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); pts.push(o); });
+      // the dot sits on the part itself (many are hollow, or a pair), at the point nearest its middle on the viewer's side
+      const mid = new THREE.Vector3(...aim).multiply(box.getSize(new THREE.Vector3())).add(box.min), look = new THREE.Vector3(...(vehicle.apart.view || [0, 0, 1])).normalize(), q = new THREE.Vector3(), d = new THREE.Vector3(), at = mid.clone();
+      let best = Infinity;
+      for (const o of pts) {
+        const P = o.geometry.attributes.position, step = Math.max(1, Math.floor(P.count / 4000));
+        for (let i = 0; i < P.count; i += step) { q.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); d.subVectors(q, mid); const z = d.dot(look), c = Math.sqrt(Math.max(0, d.lengthSq() - z * z)) - 0.5 * z; if (c < best) { best = c; at.copy(q); } }
+      }
       const obj = new CSS2DObject(el);
-      obj.position.copy(part.worldToLocal(box.getCenter(new THREE.Vector3())));
+      obj.position.copy(part.worldToLocal(at));
       obj.center.set(0, 0);
       part.add(obj);
       this.objects.push({ obj, el, part, caption: true, text: el.querySelector('.callout-text'), line: el.querySelector('.callout-line'), slot: -1 });

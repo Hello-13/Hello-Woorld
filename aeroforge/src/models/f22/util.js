@@ -282,7 +282,7 @@ export function hinge(objects, p0, p1, test, toward) {
 }
 
 /** Flat airfoil-shaped plate (a rib) between chord fractions f0..f1 at a wing section. */
-export function ribPlate(sec, f0, f1, thick = 0.012, scale = 0.94, naca) {
+export function ribPlate(sec, f0, f1, thick = 0.012, scale = 0.94, naca, holes = null) {
   const n = 10;
   const top = [], bot = [];
   for (let k = 0; k <= n; k++) {
@@ -291,7 +291,12 @@ export function ribPlate(sec, f0, f1, thick = 0.012, scale = 0.94, naca) {
     top.push([f, h]); bot.push([f, -h]);
   }
   const shape = new THREE.Shape([...top, ...bot.reverse()].map(([f, h]) => new THREE.Vector2(-f * sec.chord, h)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+  // lightening holes: one oval between each pair of chord fractions in `holes`
+  if (holes) for (let i = 0; i + 1 < holes.length; i++) {
+    const a = holes[i], b = holes[i + 1], m = (a + b) / 2, h = Math.min(naca(a, sec.t), naca(b, sec.t)) * sec.chord * scale;
+    shape.holes.push(new THREE.Path().absellipse(-m * sec.chord, 0, Math.min((b - a) * sec.chord * 0.32, h * 2.6), h * 0.55, 0, Math.PI * 2, true));
+  }
+  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 14 });
   g.translate(0, 0, -thick / 2);
   g.translate(sec.le[0], sec.le[1], sec.le[2]);
   return g;

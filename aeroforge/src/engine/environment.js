@@ -644,11 +644,11 @@ export class Environment {
     if (this.stage.bloom) this.stage.bloom.strength = 0.38 * (1 - 0.8 * x);
     this.showroom.setApart(x);
     if (L.background === 'sky' || L.background === 'space' || L.earthshine || L.floods) return;
-    this.lights.key.intensity = L.key.intensity * (1 - 0.2 * x);
-    this.lights.hemi.intensity = L.hemi[2] + 0.55 * x;
+    this.lights.key.intensity = L.key.intensity * (1 - 0.1 * x);
+    this.lights.hemi.intensity = L.hemi[2] + 0.75 * x;
     this.lights.rim.intensity = L.rim * (1 - 0.6 * x);
     this.lights.rim2.intensity = (L.rim2 || 0) * (1 - 0.4 * x);
-    this.scene.environmentIntensity = L.envIntensity * (1 + 0.3 * x);
+    this.scene.environmentIntensity = L.envIntensity * (1 + 0.55 * x);
   }
     applyLook(name) {
     if (!LOOKS[name]) return;

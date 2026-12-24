@@ -165,7 +165,8 @@ function saddle(s, { ybot, zo = 1.45, gapTop = 0.07, recess = null }) {
   // only as far out over the duct as 3 cm of fuel depth remains (near the fan face the duct roof nears the deck)
   for (let z = zi; z <= zO; z += 0.01) if (top(z) - over(z) < 0.03) { zO = Math.max(zi + 0.01, z - 0.01); break; }
   const half = [];
-  for (const z of range(0, zO, recess ? 14 : 7)) half.push([z, topR(z)]);
+  // (samples stand on the recesses' own edges, whatever zO does, so their walls run straight from station to station)
+  for (const z of recess ? [0, 0.08, 0.17, 0.205, 0.24, 0.3, 0.38, 0.5, 0.62, 0.72, 0.78, 0.9, 1.05, 1.25, 1.45].map((v) => Math.min(v, zO)) : range(0, zO, 7)) half.push([z, topR(z)]);
   for (const z of range(zO, zi, 12)) half.push([z, over(z)]);
   half.push([zi, ybot]);
   half.push([0, ybot]);
@@ -222,12 +223,14 @@ export function buildSystems(ctx) {
   // F-1A: behind the cockpit over and between the inlets, under the air-cooled fuel coolers; its floor steps up over
   // the aft end of the nose-wheel well, where the leg's trunnion sits (FR.WELL_RESERVE.nose)
   const NW = FR.WELL_RESERVE.nose;
-  const st1 = [...range(FT.f1a[0], NW.s1, 5), ...range(NW.s1 + 0.1, FT.f1a[1], 5)];
+  // stations with extra ones wherever a recess begins or ends (its walls stand between two close stations)
+  const withEdges = (st, at) => [...st.filter((s, i) => i === 0 || i === st.length - 1 || at.every((e) => Math.abs(e - s) > 0.05)), ...at.filter((e) => e > st[0] + 0.02 && e < st[st.length - 1] - 0.02)].sort((a, b) => a - b);
+  const st1 = withEdges([...range(FT.f1a[0], NW.s1, 5), ...range(NW.s1 + 0.1, FT.f1a[1], 5)], [NW.s1, NW.s1 + 0.1, FR.ACFC.s0 - 0.08, FR.ACFC.s0]);
   const t1 = tankLoft(st1, (s) => {
     // (leaves a channel along the forebody side for the coolers' air, and stays 2 cm inboard of the inlet bleed plenum)
     const BL = FR.BLEED, nearBleed = smooth(BL.s0 - 0.12, BL.s0 - 0.02, s) * (1 - smooth(BL.s1 + 0.02, BL.s1 + 0.12, s));
     const zA = Math.min(FR.aW(s) - 0.18, lerp(9, FR.bleedPlenumZ() - BL.w / 2 - 0.02, nearBleed));
-    const zs = [0, 0.08, 0.15, 0.2, 0.25, 0.32, ...range(0.4, zA, 4)];
+    const zs = [0, 0.08, 0.16, 0.24, 0.3, 0.42, 0.6, 0.72, 0.78, lerp(0.78, zA, 0.5), zA].map((z) => Math.min(z, zA));
     const half = zs.map((z) => [z, FR.topAt(s, z) - 0.07 - acfc(s, z)]);
     const step = (NW.y1Aft + 0.01 + 0.45) * (1 - smooth(NW.s1, NW.s1 + 0.1, s));
     half.push([Math.min(zA, FR.aLowerZ(s, -0.45) - 0.05), -0.45], [NW.z + 0.06, -0.45], [NW.z + 0.02, -0.45 + step], [0, -0.45 + step]);
@@ -241,7 +244,7 @@ export function buildSystems(ctx) {
   const BPs = (s) => s > FR.BYPASS.s0 - 0.06 && s < FR.BYPASS.s1 + 0.06;
   const sad = (s, ybot) => saddle(s, { ybot, recess: (z) => recWell(s, z) + acfc(s, z), zo: BPs(s) ? FR.BYPASS.z0 - 0.03 : 1.45 });
   const lobeOpts = (s, side) => ({ y0: -0.30, zIn: Math.max(BPs(s) ? FR.BYPASS.z1 + 0.03 : 0, Math.min(1.45, ductAt(s).zc + ductAt(s).w / 2 - 0.12)), zCap: s > FT.gunBay ? 1.45 : 9 });
-  const st1b = range(FT.f1b[0], FT.f1b[1], 7), st2 = range(FT.f2[0], FT.f2[1], 26);
+  const st1b = withEdges(range(FT.f1b[0], FT.f1b[1], 7), [FR.ACFC.s1, FR.ACFC.s1 + 0.08]), st2 = withEdges(range(FT.f2[0], FT.f2[1], 26), [FR.AR.s0 - 0.04, FR.AR.s0 + 0.04, FR.AR.s1 - 0.04, FR.AR.s1 + 0.04, FR.BYPASS.s0 - 0.061, FR.BYPASS.s0 - 0.059, FR.BYPASS.s1 + 0.059, FR.BYPASS.s1 + 0.061]);
   const t1b = tankLoft(st1b, (s) => sad(s, -0.27)), t2 = tankLoft(st2, (s) => sad(s, -0.27));   // (floors 3 cm over the runs along the bay ceiling)
   const lobes = [];
   for (const side of [1, -1]) {

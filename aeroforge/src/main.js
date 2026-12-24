@@ -259,8 +259,15 @@ async function start() {
       dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
     }
     const b = stage.fitBoxes(partBoxes(v, x1), dir);
+    // … and closes in until the open parts fill the frame, then returns to the hero's margin
+    let margin = dist / a.dist;
+    if (app.explodePlay != null) {
+      if (app._margin0 == null || x0 <= 0.001) app._margin0 = margin;
+      const goal = app.explodeTarget > 0.5 ? 1.02 : app._margin0, left = Math.abs(app.explodeTarget - x0), k = Math.min(1, (Math.abs(x1 - x0) / Math.max(left, 1e-4)) * 1.6);
+      margin += (goal - margin) * k;
+    }
     tgt.add(b.target.sub(a.target));
-    cam.position.copy(tgt).addScaledVector(dir, Math.min((dist * b.dist) / a.dist, stage.controls.maxDistance * 0.98));
+    cam.position.copy(tgt).addScaledVector(dir, Math.min(margin * b.dist, stage.controls.maxDistance * 0.98));
   };
   const setExplode = (x, { instant = false } = {}) => {
     app.explodeTarget = x; app.explodePlay = null; syncPlay();
