@@ -21,7 +21,7 @@ import { buildGear } from './f22/gear.js';
 import { buildCockpit } from './f22/cockpit.js';
 import { buildAccess } from './f22/access.js';
 import { applyFinish } from './f22/finish.js';
-import { backSkins } from './f22/tanks.js';
+import { backDoors, backSkins } from './f22/tanks.js';
 import { refitAll } from './f22/refits.js';
 import { choreograph, APART, INSIDE } from './f22/explode.js';
 import { buildThermal } from './f22/thermal.js';
@@ -102,6 +102,7 @@ export function buildFighter() {
   buildAccess(ctx);
   refitAll(A.parts);             // the boxed equipment becomes real units, each inside its own envelope (f22/refits.js)
   applyFinish(attitude, A.parts);        // paint, sealant bands, seams and fasteners over every outer skin (f22/finish.js)
+  backDoors(A.parts, /(bay doors?|gear doors?|gear inboard door|AMAD.*door)( \(|$)/);
   backSkins(A.parts, /^(Forward fuselage skin|Mid-fuselage upper skin|Aft fuselage (upper|lower) skin|Intake trunk|Radome|Wing skin|Vertical tail)/);   // laminate, stiffeners and frame lands on their inner faces (f22/tanks.js)
   choreograph(A.parts);          // the order and paths of the exploded view (f22/explode.js)
 

@@ -10,7 +10,7 @@
 // Avionics, sensors, antennas and lights are in ./avionics.js.
 
 import * as THREE from 'three';
-import { apu } from './machines.js';
+import { apu, airCycle } from './machines.js';
 import { mesh } from '../../engine/assembly.js';
 import { M } from '../../engine/materials.js';
 import { naca00, mirrorZ } from '../../engine/geometry.js';
@@ -827,9 +827,12 @@ export function buildSystems(ctx) {
     P('Air-cycle machine & water separator', {
       system: 'Environmental control', material: 'Turbine / compressor air-cycle machine, water separator', mass: 55,
       explode: [0.4, -1.5, 0],
-      desc: 'Expanding the cooled bleed air through a turbine drops its temperature far below ambient; a water separator dries it before it goes to the cockpit and the air-cooled avionics (position approximate).',
-    }, mesh(merge([FR.cylX(E.acm[0], E.acm[1], 0, 0.36, 0.12, 0.1, 18), FR.cylX(E.acm[0] - 0.24, E.acm[1], 0, 0.12, 0.075, 0.075, 14),
-      ...[1, -1].map((side) => FR.pipe([[E.hx[0] - 0.13, E.hx[1], side * E.hx[2]], [E.acm[0] + 0.14, E.acm[1] + 0.02, side * 0.08], [E.acm[0] + 0.12, E.acm[1], side * 0.02]], 0.035, 8, 8))]), F.boxLight()));
+      desc: 'One shaft carries a compressor and a turbine. The compressor squeezes the bleed air so the second heat exchanger can take more heat out of it; expanding it through the turbine, which drives the compressor, drops its temperature far below ambient; a water separator dries it before it goes to the cockpit and the air-cooled avionics (position approximate).',
+    }, (() => {
+      const g = new THREE.Group(); g.position.set(X(E.acm[0]), E.acm[1], 0);
+      for (const m of airCycle([E.acm[0] - E.hx[0], E.hx[1] - E.acm[1], E.hx[2] - 0.088])) { m.userData.kit = true; g.add(m); }
+      return g;
+    })());
     const d = [];
     // conditioned air: from the air-cycle machine's outlet up under F-1A's floor and forward on top of the corridor
     // beside the nose well, then up behind the aft cockpit bulkhead to the inlet fittings on it; on the right a

@@ -28,6 +28,7 @@ function missile({ length, r, nose, wingSpan = 0, wingRoot = 0, wingAt = 0, finS
     const g = new THREE.ExtrudeGeometry(sh, { depth: 0.006, bevelEnabled: false });
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const a = p.getX(i), b = p.getY(i), c = p.getZ(i); p.setXYZ(i, c - 0.003, a, b); }
+    g.computeVertexNormals();                          // (the fins alone: the round body keeps its lathe normals)
     return g;
   };
   for (let k = 0; k < 4; k++) {
@@ -38,8 +39,16 @@ function missile({ length, r, nose, wingSpan = 0, wingRoot = 0, wingAt = 0, finS
   const g = merge(parts);
   g.rotateZ(-Math.PI / 2);
   g.translate(-length / 2, 0, 0);
-  g.computeVertexNormals();
   return g;
+}
+/** Section joints round a missile body (a dark line with its screws), at x = stations along it. */
+function joints(r, stations) {
+  const g = [];
+  for (const x of stations) {
+    g.push(new THREE.CylinderGeometry(r + 0.0003, r + 0.0003, 0.0022, 64, 1, true).rotateZ(Math.PI / 2).translate(x, 0, 0));
+    for (let i = 0; i < 12; i++) { const a = ((i + 0.5) / 12) * Math.PI * 2; g.push(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0008, 8).rotateX(a).translate(x - 0.014, Math.cos(a) * r, Math.sin(a) * r)); }
+  }
+  return merge(g);
 }
 
 /** Cylinder between two Vector3 points. */
@@ -216,6 +225,7 @@ export function buildWeapons(ctx) {
 
   // ------------------------------------------------------------------ AIM-120C and LAU-142/A AVEL
   {
+    const seams = joints(0.089, [1.3, 0.98, 0.62, -0.5, -1.42]);
     const geo = missile({ length: 3.65, r: 0.089, nose: 0.5, wingSpan: 0.447, wingRoot: 0.38, wingAt: 1.45, finSpan: 0.447, finRoot: 0.26, finTip: 0.1 });
     for (const side of [1, -1]) {
       const R = side > 0 ? 'right' : 'left';
@@ -224,6 +234,7 @@ export function buildWeapons(ctx) {
         const holder = new THREE.Group();
         const m = mesh(geo, F.missile());
         const band = mesh(new THREE.CylinderGeometry(0.0905, 0.0905, 0.06, 48).rotateZ(Math.PI / 2).translate(0.9, 0, 0), F.missileBand(), { cast: false });
+        m.add(mesh(seams, F.panel(), { cast: false }));
         holder.add(m, band);
         holder.position.set(X(FR.AMRAAM_S), y, side * zz);
         // the missile's own fins sit at 45° (×-tail); turn it so they lie at the solved angle t
@@ -307,7 +318,9 @@ export function buildWeapons(ctx) {
 
       const holder = new THREE.Group();
       holder.add(mesh(geo9, F.missile()));
-      holder.add(mesh(new THREE.SphereGeometry(0.03, 12, 8).translate(1.5, 0, 0), F.seeker(), { cast: false }));
+      holder.add(mesh(joints(0.0635, [1.14, 0.86, 0.6, 0.34, -1.2]), F.panel(), { cast: false }));
+      holder.add(mesh(new THREE.CylinderGeometry(0.0641, 0.0641, 0.05, 48).rotateZ(Math.PI / 2).translate(0.47, 0, 0), F.missileBand(), { cast: false }));
+      holder.add(mesh(new THREE.SphereGeometry(0.03, 40, 24).translate(1.5, 0, 0), F.seeker(), { cast: false }));
       // the launch rail belongs to the LAU-141/A: it rides out on the trapeze with the missile
       const railHolder = new THREE.Group();
       railHolder.add(mesh(merge([new THREE.BoxGeometry(2.3, 0.05, 0.06).translate(0, 0.095, 0), new THREE.BoxGeometry(0.4, 0.06, 0.1).translate(-0.9, 0.13, 0), new THREE.BoxGeometry(0.16, 0.04, 0.12).translate(0.95, 0.125, 0)]), F.boxLight()));

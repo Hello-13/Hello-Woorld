@@ -419,6 +419,9 @@ export class Stage {
       ao.resScale = q.ao;
       ao.maxPixels = q.aoMax || AO_MAX_PIXELS;
       ao.blendIntensity = 1.0;
+      // the depth/normal pre-pass must see what the beauty pass draws: single-sided, it dropped the near wall of every
+      // double-sided part (ducts, liners, thin skins) and shaded whatever lay behind onto it
+      ao.normalMaterial.side = THREE.DoubleSide;
       ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: q.ao >= 1 ? 16 : 12, distanceFallOff: 1, screenSpaceRadius: false });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
       composer.addPass(ao);

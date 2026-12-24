@@ -24,7 +24,8 @@ export const LOOKS = {
   showroom: {
     label: 'Showroom', env: 'showroom', background: 'showroom', envIntensity: 1.0,
     exposure: 1.06, floor: 'showroom', turntable: false, maxDistance: 60, sun: [0.42, 0.86, 0.36],
-    key: { color: 0xfff8f0, intensity: 2.1 }, hemi: [0x9fb4cc, 0x0c0e11, 0.16], rim: 1.7, rim2: 0.9,
+    // (the ground colour is the lit floor's bounce: without it every underside goes black)
+    key: { color: 0xfff8f0, intensity: 2.1 }, hemi: [0x252b31, 0x7c838c, 1.3], rim: 1.7, rim2: 0.9,
   },
   hangar: {
     label: 'Hangar', hdri: 'warehouse', hdriSun: [0.57, 51], background: 'hdri', plate: 'warehouse', band: 'warehouse', plateGain: 0.79, bgIntensity: 0.34, envIntensity: 0.95,
@@ -646,6 +647,7 @@ export class Environment {
     if (L.background === 'sky' || L.background === 'space' || L.earthshine || L.floods) return;
     this.lights.key.intensity = L.key.intensity * (1 - 0.1 * x);
     this.lights.hemi.intensity = L.hemi[2] + 0.75 * x;
+    this.lights.hemi.color.set(L.hemi[0]).lerp(new THREE.Color(0x6c7a8a), x);
     this.lights.rim.intensity = L.rim * (1 - 0.6 * x);
     this.lights.rim2.intensity = (L.rim2 || 0) * (1 - 0.4 * x);
     this.scene.environmentIntensity = L.envIntensity * (1 + 0.55 * x);
