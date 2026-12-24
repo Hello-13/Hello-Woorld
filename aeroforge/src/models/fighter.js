@@ -103,7 +103,10 @@ export function buildFighter() {
   refitAll(A.parts);             // the boxed equipment becomes real units, each inside its own envelope (f22/refits.js)
   applyFinish(attitude, A.parts);        // paint, sealant bands, seams and fasteners over every outer skin (f22/finish.js)
   backDoors(A.parts, /(bay doors?|gear doors?|gear inboard door|AMAD.*door)( \(|$)/);
-  backSkins(A.parts, /^(Forward fuselage skin|Mid-fuselage upper skin|Aft fuselage (upper|lower) skin|Intake trunk|Radome|Wing skin|Vertical tail)/);   // laminate, stiffeners and frame lands on their inner faces (f22/tanks.js)
+  backSkins(A.parts, /^(Forward fuselage skin|Mid-fuselage upper skin|Aft fuselage (upper|lower) skin|Intake trunk|Caret inlet cowl|Radome|Wing skin|Vertical tail)/);   // laminate, stiffeners and frame lands on their inner faces (f22/tanks.js)
+  // equipment is built from open shells as well as solids (tank panels, spar boxes, engine cases): draw both faces, so
+  // that nothing taken out of the jet can be seen through from behind. The skins have real insides instead.
+  for (const p of A.parts) p.traverse((o) => { if (!o.isMesh || o.userData.inner) return; for (const m of [o.material].flat()) if (m.side === THREE.FrontSide && !m.transparent && !m.userData?.raptor) { m.side = THREE.DoubleSide; m.shadowSide ??= THREE.BackSide; } });
   choreograph(A.parts);          // the order and paths of the exploded view (f22/explode.js)
 
   // ------------------------------------------------------------------ markings (projected decals)

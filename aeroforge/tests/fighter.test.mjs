@@ -801,3 +801,27 @@ test('nothing sticks out past the published span, length and height', { skip: !t
   const d = box.getSize(new three.Vector3());
   close(d.x, 18.92, 0.03, 'length m'); close(d.z, 13.56, 0.01, 'span m'); close(d.y, 5.08, 0.03, 'height m');
 });
+
+test('the inlet cowl closes at its corners and its lip matches the photographs', () => {
+  // the four walls share their corner points all the way back: a mismatch folds the surface over on itself
+  const n = L.cowlRing(0).length;
+  const starts = [0]; { const r = L.cowlRing(0); for (let j = 1; j < n; j++) if (Math.hypot(...r[j].map((v, k) => v - r[j - 1][k])) < 1e-6) starts.push(j); }
+  assert.equal(starts.length, 4, 'four corners');
+  for (const tau of L.COWL_TAUS) {
+    const r = L.cowlRing(tau);
+    for (const j of starts) { const p = r[j], q = r[(j + n - 1) % n]; assert.ok(Math.hypot(...p.map((v, k) => v - q[k])) < 0.002, `corner ${j} open at tau ${tau}`); }
+  }
+  // lip edge points triangulated from two photographs (z, y, s): within 6 cm. A fourth point, on the top wall at
+  // z 1.52, is left out: it lies 13 cm behind the lip that the plan view gives, so the sweep below checks that wall.
+  const lip = L.cowlRing(0).map((p) => [p[2], p[1], L.SN - p[0]]);
+  for (const [name, q] of Object.entries({ 'outboard wall, top': [1.63, -0.128, 5.63], 'lower outboard corner': [1.124, -0.829, 6.01], 'splitter, bottom': [0.483, -0.783, 5.51] })) {
+    let d = 9; for (let i = 0; i < n; i++) { const a = lip[i], b = lip[(i + 1) % n], v = b.map((x, k) => x - a[k]), l = v[0] ** 2 + v[1] ** 2 + v[2] ** 2 || 1, t = Math.min(1, Math.max(0, v.reduce((m, x, k) => m + x * (q[k] - a[k]), 0) / l)); d = Math.min(d, Math.hypot(...a.map((x, k) => x + v[k] * t - q[k]))); }
+    assert.ok(d < 0.06, `${name}: ${(d * 100).toFixed(1)} cm from the photographs`);
+  }
+  // in plan the top lip runs parallel to the wing's 42° leading edge
+  const sweep = (Math.atan2(lip[9][2] - lip[3][2], lip[9][0] - lip[3][0]) * 180) / Math.PI;
+  assert.ok(Math.abs(sweep - 42) < 3.5, `top lip swept ${sweep.toFixed(1)}°`);
+  // the air passage narrows steadily from the mouth to the throat
+  const area = (s) => { const q = L.ductSection(s); let a = 0; q.forEach(([z, y], i) => { const [w, v] = q[(i + 1) % q.length]; a += z * v - w * y; }); return Math.abs(a / 2); };
+  for (let s = 6.4; s < 8.4; s += 0.2) assert.ok(area(s) > 0.48 && area(s) < 0.6, `duct area ${area(s).toFixed(3)} m² at s ${s.toFixed(1)}`);
+});

@@ -881,13 +881,20 @@ export const STINGER = { half: 0.152, s1: 17.5 };
 // leading edge; in plan the lower lip is a V (IB → OB swept back, OB → OT swept forward); in the front view the
 // aperture is a parallelogram, both side walls leaning inboard at the bottom.
 export const LIP = { IT: [0, 0, S_IT], OT: [1.90, 0.0, 5.72], OB: [1.35, -0.87, 6.10], IB: [0, -0.88, 5.35] };
-const gap = (s) => 0.035 * (1 - smooth(5.2, 6.4, s));
-const EDGE_N = { top: 8, outer: 9, bottom: 5, inner: 6 };
+const gap = (s) => 0.075 * (1 - smooth(5.5, 6.4, s));      // diverter slot: about 9 cm at the top of the splitter (photo, below)
+const EDGE_N = { top: 12, outer: 12, bottom: 10, inner: 10 };
+/**
+ * Leading edge of the aperture, corners [z, y, s] and the corner radii. Triangulated from two photographs whose cameras
+ * were solved from the nose, fin tips and wheels (Nellis front quarter, Dubai side view; ±5 cm, about 10 cm along the top): the lip edge lies
+ * inside the cowl's outer lines (LIP), which the cowl flares out to behind it. Outboard the flare is a flat bevel about
+ * 0.6 m long, below it is a rounded chin; the splitter's edge stands off the fuselage side.
+ */
+export const LIP_EDGE = { IT: [0, 0, S_IT], OT: [1.69, 0, 5.525], OB: [1.135, -0.825, 6.0], IB: [0.47, -0.8, 5.45], r: { IT: 0.012, OT: 0.1, OB: 0.055, IB: 0.1 } };
 /**
  * Cowl point at loft fraction tau (0 lip → 1 at S_AB) for edge e and edge fraction f.
  * The inner edges ride on A's side (with the diverter gap); the outer ones blend to B.
  */
-function cowlPoint(e, f, tau) {
+function mouldPoint(e, f, tau) {
   const sAt = (s0) => lerp(s0, S_AB, tau);
   const inner = (s, top) => {
     const g = gap(s);
@@ -897,7 +904,7 @@ function cowlPoint(e, f, tau) {
   };
   // behind the lip the cowl top meets the fuselage along the ridge: the diverter slot is roofed over at its top (a short
   // slanted closure over the top 5 % of the wall), so it stays open only toward the front and the bottom
-  const roof = 1 - smooth(0, 0.15, tau);
+  const roof = 1 - smooth(0, 0.07, tau);
   const innerTop = (s) => { const [jz, jy] = aJunction(s); return [jz + gap(s) * roof, jy]; };
   const outerTop = (s) => {
     const t = clamp((s - LIP.OT[2]) / (S_AB - LIP.OT[2]), 0, 1);
@@ -926,7 +933,8 @@ function cowlPoint(e, f, tau) {
   }
   if (e === 'bottom') {
     const sa = sAt(LIP.OB[2]), sb = sAt(LIP.IB[2]);
-    const a = outerBot(sa), b = inner(sb, false);
+    // (it starts exactly where the outer wall ends: two different corners would fold the surface over between them)
+    const a = mouldPoint('outer', 1, tau), b = inner(sb, false);
     return [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(sa, sb, f)];
   }
   // inner wall (diverter side), bottom → top
@@ -936,19 +944,63 @@ function cowlPoint(e, f, tau) {
   const q = lerp(f, Math.min(f * 1.14, 0.95), 1 - roof), b = inner(sb, true);
   return [lerp(a[0], b[0], q), lerp(a[1], b[1], q), lerp(sa, sb, q)];
 }
-/** Closed cowl ring (right side) at fraction tau; corners duplicated so the lips stay sharp. */
+const EDGES = ['top', 'outer', 'bottom', 'inner'];
+let edgeCache = null;
+/** The rounded leading edge, per cowl edge: points [z, y, s] with the fraction f along that edge; neighbouring edges
+ *  share the middle of the corner arc between them. */
+function lipEdge() {
+  if (edgeCache) return edgeCache;
+  const j = aJunction(S_IT), E = LIP_EDGE, C = { ...E, IT: [j[0] + gap(S_IT), j[1], S_IT] };
+  const sub = (a, b) => a.map((v, i) => v - b[i]), len = (a) => Math.hypot(...a), mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+  const along = (P, Q, d) => mix(P, Q, d / len(sub(Q, P)));
+  // half of the corner arc at P between the sides toward Q and R, u 0 (on PQ) … 1 (on PR): a conic, close to a circle
+  const arc = (P, Q, R, r, u) => {
+    const q = sub(Q, P), o = sub(R, P), cs = (q[0] * o[0] + q[1] * o[1] + q[2] * o[2]) / (len(q) * len(o)), half = Math.acos(cs) / 2, d = r / Math.tan(half), w = Math.sin(half);
+    const A = along(P, Q, d), B = along(P, R, d), k0 = (1 - u) ** 2, k1 = 2 * u * (1 - u) * w, k2 = u * u, k = k0 + k1 + k2;
+    return A.map((v, i) => (k0 * v + k1 * P[i] + k2 * B[i]) / k);
+  };
+  const ring = [['top', 'IB', 'IT', 'OT', 'OB'], ['outer', 'IT', 'OT', 'OB', 'IB'], ['bottom', 'OT', 'OB', 'IB', 'IT'], ['inner', 'OB', 'IB', 'IT', 'OT']];
+  edgeCache = {};
+  for (const [e, p, a, b, q] of ring) {
+    const n = EDGE_N[e], P = C[a], Q = C[b], ra = E.r[a], rb = E.r[b], k = 3, pts = [];
+    const s0 = arc(P, C[p], Q, ra, 1), s1 = arc(Q, P, C[q], rb, 0);
+    for (let i = 0; i <= n; i++) pts.push(i < k ? arc(P, C[p], Q, ra, 0.5 + (0.5 * i) / k) : i > n - k ? arc(Q, P, C[q], rb, 0.5 * (1 - (n - i) / k)) : mix(s0, s1, (i - k) / (n - 2 * k)));
+    const L = sub(Q, P), L2 = L[0] ** 2 + L[1] ** 2 + L[2] ** 2;
+    edgeCache[e] = pts.map((v, i) => { const d = sub(v, P); return { v, f: i === 0 ? 0 : i === n ? 1 : clamp((d[0] * L[0] + d[1] * L[1] + d[2] * L[2]) / L2, 0, 1) }; });
+  }
+  return edgeCache;
+}
+/** How far back (in tau) the cowl takes to flare from the leading edge to its outer lines, and the flare's roundness. */
+const FLARE = {
+  top: (f) => [lerp(0.1, 0.07, f), 1.2], outer: (f) => [lerp(0.07, 0.6, smooth(0, 0.35, f)), 1.12],
+  bottom: (f) => [lerp(0.6, 0.36, f), 1.12 + 1.1 * smooth(0, 0.3, f)], inner: (f) => [lerp(0.36, 0.1, smooth(0, 0.3, f)), lerp(2.22, 1.2, smooth(0, 0.3, f))],
+};
+/** Closed cowl ring (right side) at fraction tau: the leading edge at 0, flaring out to the cowl's outer lines behind it.
+ *  Corners are duplicated so the cowl's long edges stay sharp. */
 export function cowlRing(tau) {
-  const pts = [];
-  for (const e of ['top', 'outer', 'bottom', 'inner']) {
-    const n = EDGE_N[e];
-    for (let i = 0; i <= n; i++) {
-      const [z, y, s] = cowlPoint(e, i / n, tau);
-      pts.push([X(s), y, z]);
+  const pts = [], E = lipEdge();
+  for (const e of EDGES) {
+    for (const { v, f } of E[e]) {
+      if (e === 'outer' && f === 0) { pts.push([...pts[pts.length - 1]]); continue; }      // the corner is shared with the top
+      const m = mouldPoint(e, f, tau), [reach, pow] = FLARE[e](f), w = tau >= reach ? 0 : (1 - tau / reach) ** pow;
+      if (w > 0) { const o = mouldPoint(e, f, 0); for (let i = 0; i < 3; i++) m[i] += (v[i] - o[i]) * w; }
+      pts.push([X(m[2]), m[1], m[0]]);
     }
   }
   return pts;
 }
-export const COWL_TAUS = [0, 0.015, 0.04, 0.08, 0.13, 0.2, 0.28, 0.37, 0.47, 0.58, 0.7, 0.82, 0.92, 1];
+export const COWL_TAUS = [0, 0.008, 0.02, 0.04, 0.065, 0.095, 0.13, 0.17, 0.22, 0.28, 0.35, 0.43, 0.52, 0.61, 0.7, 0.82, 0.92, 1];
+/** Outline whose shape the S-duct's sections carry (they were solved on it, see DUCT): the cowl's outer lines at the lip
+ *  with a 3.5 cm slot, sampled at the same fractions as the leading edge. */
+function ductOutline() {
+  const E = lipEdge(), c = [[0.887, 0], [1.9, 0], [1.35, -0.87], [0.449178, -0.93001]], out = [];
+  const at = (k, f) => [lerp(c[k][0], c[(k + 1) % 4][0], f) + (k === 1 ? 0.02 * Math.sin(Math.PI * f) : 0), lerp(c[k][1], c[(k + 1) % 4][1], f) + (k === 0 ? 0.035 * Math.sin(Math.PI * f) : 0)];
+  EDGES.forEach((e, k) => { for (const { f } of E[e]) out.push(at(k, f)); });
+  // its centre, as the sections were solved: the mean of points spread evenly over each edge
+  let n = 0, cz = 0, cy = 0;
+  [8, 9, 5, 6].forEach((m, k) => { for (let i = 0; i <= m; i++) { const q = at(k, i / m); cz += q[0]; cy += q[1]; n++; } });
+  return { out, cz: cz / n, cy: cy / n };
+}
 
 // ------------------------------------------------------------------ inlet duct centre line (right side)
 /**
@@ -981,7 +1033,7 @@ export const DUCT = [
   // main bay, side bays, gun, receptacle, ammunition container and fuel coolers and 3.5 cm or more under the deck, and
   // the lip runs into the first ring along a smooth cubic (≤ 16.5° between neighbouring wall segments, centre line
   // ≤ 9.7° per 0.22 m). Lockheed Martin gives l/D = 6.35.
-  [6.3, 1.239, -0.391, 1.033, 0.835, 0.274, 2.003, 1.67, 1.854, 1.582],
+  [6.3, 1.172, -0.391, 1.012, 0.835, 0.274, 2.003, 1.67, 1.854, 1.582],
   [7, 1.096, -0.104, 1.096, 0.772, 0.345, 2.133, 0.912, 1.563, 1.521],
   [7.5, 0.842, 0.055, 1.159, 0.707, 0.659, 3.068, 0.803, 1.543, 1.499],
   [8, 0.696, 0.129, 1.24, 0.753, 0.691, 3.3, 0.49, 1.473, 1.31],
@@ -995,6 +1047,7 @@ export const DUCT = [
   [FAN_S, ENG_Z, ENG_Y, 0.98, 0.98, 1.0],
 ];
 
+const LIP_R = 0.012;
 let ductCache = null;
 /** Fractions of the way from the raked lip to the first S-duct ring at which the transition rings lie. */
 const DUCT_TF = [0.15, 0.3, 0.45, 0.6, 0.75, 0.88];
@@ -1008,17 +1061,18 @@ const DUCT_TF = [0.15, 0.3, 0.45, 0.6, 0.75, 0.88];
  */
 export function ductRings() {
   if (ductCache) return ductCache;
-  const lip = cowlRing(0);
-  const n = lip.length;
-  let cz = 0, cy = 0;
-  for (const p of lip) { cz += p[2]; cy += p[1]; }
-  cz /= n; cy /= n;
-  const inner = lip.map((p) => {
-    const dz = p[2] - cz, dy = p[1] - cy, L = Math.hypot(dz, dy) || 1;
-    const k = Math.max(0, 1 - 0.04 / L);
-    return [p[0] - 0.03, cy + dy * k, cz + dz * k];
+  const lip = cowlRing(0), n = lip.length;
+  // the lip's nose, a quarter round of radius LIP_R from the leading edge in to the duct wall
+  const nrm = lip.map((p, j) => {
+    const step = (d) => { let k = j; do k = (k + d + n) % n; while (Math.hypot(lip[k][2] - p[2], lip[k][1] - p[1]) < 1e-6); return lip[k]; };
+    const a = step(-1), b = step(1), u = (q, w) => { const z = w[2] - q[2], y = w[1] - q[1], l = Math.hypot(z, y); return [z / l, y / l]; };
+    const t0 = u(a, p), t1 = u(p, b), z = t0[0] + t1[0], y = t0[1] + t1[1], l = Math.hypot(z, y), c = (t0[0] * z + t0[1] * y) / l;
+    return [y / l / c, -z / l / c];          // inward (z, y), mitred: the ring runs outboard along the top, then down
   });
-  const rel = inner.map((p) => [p[2] - cz, p[1] - cy]);
+  const nose = (th) => lip.map((p, j) => [p[0] - LIP_R * (1 - Math.cos(th)), p[1] + nrm[j][1] * LIP_R * Math.sin(th), p[2] + nrm[j][0] * LIP_R * Math.sin(th)]);
+  const band = [0, 0.4, 0.8, 1.2, Math.PI / 2].map(nose), inner = band[band.length - 1];
+  const { out, cz, cy } = ductOutline();
+  const rel = out.map(([z, y]) => { const dz = z - cz, dy = y - cy, L = Math.hypot(dz, dy) || 1, k = Math.max(0, 1 - 0.04 / L); return [dz * k, dy * k]; });
   const ang = rel.map(([dz, dy]) => Math.atan2(dy, dz));
   const w0 = Math.max(...rel.map((r) => r[0])) - Math.min(...rel.map((r) => r[0]));
   const h0 = Math.max(...rel.map((r) => r[1])) - Math.min(...rel.map((r) => r[1]));
@@ -1053,7 +1107,7 @@ export function ductRings() {
     return [X(sj + f * dS), at(1), at(2)];
   }));
   const rings = [inner, ...trans, ...sduct];
-  ductCache = { lip, inner, rings, st: [null, ...DUCT_TF.map(() => null), ...st], nTrans: DUCT_TF.length };
+  ductCache = { lip, band, inner, rings, st: [null, ...DUCT_TF.map(() => null), ...st], nTrans: DUCT_TF.length };
   return ductCache;
 }
 

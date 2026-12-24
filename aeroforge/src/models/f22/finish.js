@@ -105,12 +105,14 @@ function patch(shader) {
     .replace('#include <common>', '#include <common>\n' + PARS)
     .replace('#include <map_fragment>', '#include <map_fragment>\n' + BODY)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = clamp( roughnessFactor + rapRough, 0.05, 1.0 );')
-    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize( normal + rapBump * ( gl_FrontFacing ? 1.0 : -1.0 ) );');
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tnormal = normalize( normal + rapBump * ( gl_FrontFacing ? 1.0 : -1.0 ) );')
+    // the back of a skin, where it shows past its stiffened inside at an edge, is bare dark laminate
+    .replace('#include <lights_physical_fragment>', 'if ( ! gl_FrontFacing ) { diffuseColor.rgb = vec3( 0.022, 0.024, 0.026 ); metalnessFactor = 0.0; roughnessFactor = 0.75; }\n#include <lights_physical_fragment>');
 }
 
 /** The coated outer skin: a matte topcoat with a fine metallic pigment, so it goes from dull to silvery with the angle. */
 export function raptorSkin({ fin = false, offset = 0 } = {}) {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.32, clearcoat: 0.06, clearcoatRoughness: 0.55, specularIntensity: 0.8, envMapIntensity: 1.0 });
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.32, clearcoat: 0.06, clearcoatRoughness: 0.55, specularIntensity: 0.8, envMapIntensity: 1.0, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
   m.userData.fin = fin;
   m.userData.raptor = true;
   if (offset) { m.polygonOffset = true; m.polygonOffsetFactor = -offset; m.polygonOffsetUnits = -offset; }

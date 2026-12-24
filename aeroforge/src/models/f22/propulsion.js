@@ -11,6 +11,7 @@ import { plumeMaterial, plumeMesh } from '../../engine/effects.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
+import { ductLiner, ductFinish, lipNose } from './inlet.js';
 
 const { X, lerp, EM } = FR;
 const SM = FR.M;              // fuselage station map (FR.M; the name M is the shared materials here)
@@ -43,7 +44,7 @@ export function buildPropulsion(ctx) {
 
     // ---------------------------------------------------------------- caret inlet cowl and lip
     const cowl = FR.gridSurface(sideRings(cowlRings), { closed: true });
-    const lipBand = FR.gridSurface(sideRings([D.lip, D.inner]), { closed: true, uv: 'n' });
+    const lipBand = lipNose(side);
     const c = P(`Caret inlet cowl (${R})`, {
       system: 'Skin & fairings', skin: true, material: 'Composite cowl, RAM-lined lips', mass: 140,
       explode: [1.0, -0.55, 1.7 * side], callout: side > 0, anchor: [X(5.95), -0.3, 1.72 * side],
@@ -52,24 +53,6 @@ export function buildPropulsion(ctx) {
     c.userData.part.thermalRole = 'leadingEdge';
 
     // ---------------------------------------------------------------- inlet duct, bleed and S-duct
-    const fwd = sideRings(D.rings.slice(0, iSplit + 1));
-    const aft = sideRings(D.rings.slice(iSplit));
-    // perforated bleed regions on the upper and inboard walls of the compression surfaces, from the lip
-    // to the throat, standing 4 mm off the duct wall toward its centre line
-    const perf = [];
-    {
-      const ringsP = sideRings(D.rings.slice(0, D.st.findIndex((x) => x != null && x >= SM(8.0)) + 1));
-      const inset = (r) => {
-        let cz = 0, cy = 0; for (const p of r) { cz += p[2]; cy += p[1]; } cz /= r.length; cy /= r.length;
-        return r.map((p) => { const dz = cz - p[2], dy = cy - p[1], L = Math.hypot(dz, dy) || 1; return [p[0], p[1] + (dy / L) * 0.004, p[2] + (dz / L) * 0.004]; });
-      };
-      // (the porous patches cover the aft part of the compression surfaces ahead of the throat, not the whole duct
-      // from the lip, and only the middle of each wall)
-      const k0 = Math.floor(ringsP.length * 0.5);
-      const sub = (j0, j1) => ringsP.slice(k0).map((r) => inset(r).slice(j0, j1 + 1));
-      const n = ringsP[0].length;
-      perf.push(FR.gridSurface(sub(1, 3)), FR.gridSurface(sub(n - 5, n - 2)));
-    }
     const bl = [];
     // bleed plenum behind the inboard wall (between the forebody side and the duct, clear of the forward-fuselage
     // frame at 6.2 and of the throat, whose inboard wall moves inboard behind it), with a short exit duct up into the
@@ -83,7 +66,7 @@ export function buildPropulsion(ctx) {
       system: 'Propulsion', material: 'Composite duct, perforated titanium bleed panels', mass: 110,
       explode: [0.55, -0.35, 1.25 * side],
       desc: 'From the lip back to the throat the upper and inboard compression surfaces are perforated: slow, low-energy boundary-layer air is sucked off through thousands of small holes so the engine sees uniform flow. It is fixed bleed — there are no moving ramps in a caret inlet.',
-    }, [mesh(FR.gridSurface(fwd, { closed: true, uv: 'n' }), F.duct(), { cast: false }), mesh(merge(perf), F.perforated(), { cast: false })]);
+    }, mesh(ductLiner(side, 0, iSplit), ductFinish(), { cast: false }));
     P(`Inlet bleed plenum & exit duct (${R})`, {
       system: 'Propulsion', material: 'Composite plenum and duct', mass: 14,
       explode: [0.9, 0.35, 1.5 * side],
@@ -114,16 +97,11 @@ export function buildPropulsion(ctx) {
       system: 'Propulsion', material: 'Composite duct with radar-absorbent lining', mass: 160,
       explode: [0, -0.15, 1.0 * side], callout: side > 0, anchor: [X(SM(10.6)), FR.ductSpan(SM(10.6), 0.6).hi, 0.6 * side],
       desc: 'From the caret inlet the duct climbs and swings inboard over the weapons bay, then turns back down and outboard onto the engine, about 6 m in all (Lockheed Martin gives its length as 6.35 diameters). The serpentine ducts keep the fan faces — normally the brightest radar reflectors on a jet — out of line of sight from any exterior view, and an absorbent lining soaks up energy that bounces in. The real duct shape is not published; the model\'s is solved so that no straight line from outside reaches its fan face.',
-    }, mesh(FR.gridSurface(aft, {
-      closed: true, uv: 'n',
+    }, mesh(ductLiner(side, iSplit, null,
       // open in the roof inside the inlet-bypass plenum's foot, so the spilled air has a way out of the duct (only
       // facets wholly inside the foot, so the foot stands on unbroken roof all round the opening)
-      keep: (i, j) => {
-        const n = aft[0].length, q = [aft[i][j % n], aft[i][(j + 1) % n], aft[i + 1][j % n], aft[i + 1][(j + 1) % n]];
-        const BP = FR.BYPASS;
-        return !q.every((p) => { const sv = FR.SN - p[0], zv = Math.abs(p[2]), sp = FR.ductSpan(sv, zv); return sv > BP.s0 + 0.08 && sv < BP.s1 - 0.08 && zv > BP.z0 + 0.085 && zv < BP.z1 - 0.12 && sp && p[1] > (sp.lo + sp.hi) / 2; });
-      },
-    }), F.duct()));
+      (q) => { const BP = FR.BYPASS; return !q.every((p) => { const sv = FR.SN - p[0], zv = Math.abs(p[2]), sp = FR.ductSpan(sv, zv); return sv > BP.s0 + 0.08 && sv < BP.s1 - 0.08 && zv > BP.z0 + 0.085 && zv < BP.z1 - 0.12 && sp && p[1] > (sp.lo + sp.hi) / 2; }); },
+    ), ductFinish()));
     {
       // bypass (spill) doors on the upper fuselage over the ducts' crossover, either side of the refuelling receptacle:
       // three louvre panels each side (FR.BYPASS), each over a short plenum off the duct's roof

@@ -122,7 +122,20 @@ export const F = {
   vest: () => std('f22.vest', { color: 0x3f4638, roughness: 0.88, metalness: 0 }),
   glove: () => std('f22.glove', { color: 0x4d5445, roughness: 0.8, metalness: 0 }),
   boot: () => std('f22.boot', { color: 0x1d1c1a, roughness: 0.55, metalness: 0 }),
-  suit: () => std('f22.suit', { color: 0x59614e, roughness: 0.9, metalness: 0 }),
+  /** Aramid cloth: a fine weave under soft, crossing wrinkles. */
+  suit: () => once('f22.suit', () => {
+    const bump = decalTexture('f22.cloth', 1024, 1024, (c, w, h) => {
+      c.fillStyle = '#808080'; c.fillRect(0, 0, w, h);
+      let r = 11; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+      c.lineCap = 'round';
+      for (let i = 0; i < 70; i++) { const x = rnd() * w, y = rnd() * h, a = (rnd() - 0.5) * 1.5 + Math.PI / 2, l = 90 + rnd() * 260, b = (rnd() - 0.5) * 90, up = rnd() > 0.5; for (const o of [0, w, -w]) for (const q of [0, h, -h]) for (let k = 5; k >= 1; k--) { c.globalAlpha = 0.07; c.strokeStyle = up ? '#fff' : '#000'; c.lineWidth = k * 7; c.beginPath(); c.moveTo(x + o, y + q); c.quadraticCurveTo(x + o + Math.cos(a) * l / 2 + b, y + q + Math.sin(a) * l / 2, x + o + Math.cos(a) * l, y + q + Math.sin(a) * l); c.stroke(); } }
+      c.globalAlpha = 0.1; c.fillStyle = '#000'; for (let i = 0; i < w; i += 4) { c.fillRect(i, 0, 2, h); c.fillRect(0, i, w, 2); }
+      c.globalAlpha = 1;
+    });
+    bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.repeat.set(1.4, 3); bump.anisotropy = 16; bump.colorSpace = THREE.NoColorSpace;
+    return new THREE.MeshStandardMaterial({ color: 0x59614e, roughness: 0.9, metalness: 0, bumpMap: bump, bumpScale: 5 });
+  }),
+  skinTone: () => std('f22.skinTone', { color: 0x9c7258, roughness: 0.62, metalness: 0 }),
   helmet: () => std('f22.helmet', { color: 0x7d8385, roughness: 0.5, metalness: 0.02 }),
   visor: () => std('f22.visor', { color: 0x0c0d0f, roughness: 0.08, metalness: 0.35 }),
   panel: () => std('f22.panel', { color: 0x1c1f22, roughness: 0.75, metalness: 0.1 }),
