@@ -71,7 +71,15 @@ export const F = {
   wheel: () => std('f22.wheel', { color: 0xc3c7cb, roughness: 0.42, metalness: 0.35 }),       // light grey painted hubs
   wheelDark: () => std('f22.wheelDark', { color: 0x1d2024, roughness: 0.7, metalness: 0.2 }),   // shadowed openings between the spokes
   brake: () => std('f22.brake', { color: 0x24262a, roughness: 0.7, metalness: 0.3 }),
-  tank: () => std('f22.tank', { color: 0x6f8aa3, roughness: 0.55, metalness: 0.25 }),
+  // integral tanks: epoxy fuel-tank primer on the panels, bare machined flanges, brown polysulphide sealant on the joints
+  tank: () => std('f22.tank', { color: 0x8f9660, roughness: 0.62, metalness: 0.05 }),
+  tankRib: () => std('f22.tankRib', { color: 0xa9adb0, roughness: 0.4, metalness: 0.85 }),
+  sealant: () => std('f22.sealant', { color: 0x5b3a22, roughness: 0.55, metalness: 0 }),
+  // the inside of a composite skin: bare carbon / bismaleimide laminate, and the stiffeners cured onto it
+  laminate: () => std('f22.laminate', { color: 0x26292c, roughness: 0.5, metalness: 0.1 }),
+  laminateRib: () => std('f22.laminateRib', { color: 0x3d4246, roughness: 0.45, metalness: 0.12 }),
+  /** JP-8 as a body of liquid: clear straw. */
+  fuel: () => once('f22.fuel', () => new THREE.MeshPhysicalMaterial({ color: 0xc98a1e, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, opacity: 0.62 })),
   sealant: () => std('f22.sealant', { color: 0x5d7c5a, roughness: 0.6, metalness: 0.1 }),
   pipe: () => std('f22.pipe', { color: 0xa8aeb3, roughness: 0.35, metalness: 0.9 }),
   hyd: () => std('f22.hyd', { color: 0x8a9a9c, roughness: 0.35, metalness: 0.85 }),

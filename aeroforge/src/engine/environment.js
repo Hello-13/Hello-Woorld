@@ -632,7 +632,25 @@ export class Environment {
     }
   }
 
-  applyLook(name) {
+  /**
+   * Light for the exploded view (x: 0 whole … 1 apart), indoors only. A whole aircraft is lit for form: hard key, strong
+   * rim. A cloud of machined parts needs the opposite: more light from all round so each layer reads, less rim, and
+   * almost no bloom, or every polished edge flares white.
+   */
+  setApart(x) {
+    const L = LOOKS[this.look];
+    if (!L || (x === this._apart && this._apartLook === this.look)) return;
+    this._apart = x; this._apartLook = this.look;
+    if (this.stage.bloom) this.stage.bloom.strength = 0.38 * (1 - 0.8 * x);
+    this.showroom.setApart(x);
+    if (L.background === 'sky' || L.background === 'space' || L.earthshine || L.floods) return;
+    this.lights.key.intensity = L.key.intensity * (1 - 0.2 * x);
+    this.lights.hemi.intensity = L.hemi[2] + 0.55 * x;
+    this.lights.rim.intensity = L.rim * (1 - 0.6 * x);
+    this.lights.rim2.intensity = (L.rim2 || 0) * (1 - 0.4 * x);
+    this.scene.environmentIntensity = L.envIntensity * (1 + 0.3 * x);
+  }
+    applyLook(name) {
     if (!LOOKS[name]) return;
     const L = { ...LOOKS[name], ...(this.vehicleLighting?.[name] || {}) };
     this.look = name;
@@ -689,6 +707,7 @@ export class Environment {
 
     // image-based lighting
     this.scene.environmentIntensity = L.envIntensity;
+    this._apart = null;                                  // (setApart lays its trim over the fresh look on the next frame)
     if (L.background === 'hdri' || L.background === 'sky') this.showBackdrop(name);
     if (L.background === 'sky' && this.sky.isVolumetricSky) {
       // lit by the sky it flies in: rebuilt from the volumetric sky in update(), as the sun and altitude change

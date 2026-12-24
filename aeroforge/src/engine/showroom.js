@@ -356,6 +356,7 @@ export class Showroom {
     const reflect = this.reflector.onBeforeRender;
     this.reflector.onBeforeRender = (renderer, scene, camera, ...rest) => {
       if (scene.overrideMaterial || camera !== stage.camera) return;
+      if (this.apart > 0.3) return;                      // faded out: a cloud of parts mirrors as blotches, and costs a second draw
       if (stage.highRate && this.reflected && (stage.frameNo & 1)) return;
       this.reflected = true;
       reflect(renderer, scene, camera, ...rest);
@@ -388,6 +389,12 @@ export class Showroom {
     this.setQuality({ reflect: 0.5, contact: 1024 });
   }
 
+  /** Fade the floor's mirror image out as the exploded view opens (x: 0 whole … 1 apart). */
+  setApart(x) {
+    this.apart = x;
+    const t = Math.min(1, x / 0.3);
+    this.reflector.material.uniforms.strength.value = 0.62 * (1 - t * t * (3 - 2 * t));
+  }
   setQuality({ reflect = 0, contact = 512, contactEvery = 1 }) {
     this.reflectScale = reflect;
     this.reflector.visible = reflect > 0;

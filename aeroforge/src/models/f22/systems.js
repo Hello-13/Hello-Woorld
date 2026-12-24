@@ -16,6 +16,7 @@ import { M } from '../../engine/materials.js';
 import { naca00, mirrorZ } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
+import { tankBody } from './tanks.js';
 import { merge, slab, hinge, mirror, toothedGrid, rectTube } from './util.js';
 
 const { X, mono, lerp, smooth, WM } = FR;
@@ -289,7 +290,6 @@ export function buildSystems(ctx) {
   const kgV = (m3) => Math.round((m3 * JP8) / 5) * 5;
   if (typeof process !== 'undefined' && process.env && process.env.F22_FUEL) console.log('fuel volumes m3', JSON.stringify(vols));
   ctx.fuel = { kg: [kgV(vols.f1a), kgV(vols.f1b), kgV(vols.f2), kgV(vols.a3), kgV(vols.a1), kgV(vols.a2)], vols, capGal: CAP };
-  const fuelMat = F.tank();
   // (the T.O.'s capacities add up to 3,082 US gal, ≈ 9,300 kg of JP-8, more than the published 18,000 lb / 8,200 kg
   // usable internal fuel; the cells are drawn toward the T.O.'s capacities)
   const tdesc = (gal, where, role, m3, note = '') => `${where} ${role} T.O. 00-105E-9 gives ${gal} US gal (${lit(gal).toLocaleString('en-US')} L, ${(gal * 0.00378541).toFixed(2)} m³); the cell's outline is not published, and the model's cell, drawn where the T.O. puts it, holds ≈ ${m3.toFixed(2)} m³ (${Math.round((m3 / (gal * 0.00378541)) * 100)} % of it)${note}. Its mass is that volume of JP-8 at 0.80 kg/L. (The T.O.'s capacities add up to about 9,300 kg of JP-8, more than the published 18,000 lb / 8,200 kg of usable internal fuel.)`;
@@ -297,34 +297,34 @@ export function buildSystems(ctx) {
     system: 'Fuel', material: 'Integral tank in the fuselage structure, nitrogen-enriched-air inerted', mass: kgV(vols.f1a),
     explode: [0.6, 1.9, 0],
     desc: tdesc(CAP.f1a, 'Behind the cockpit, over and between the inlets, under the air-cooled fuel coolers:', 'the forward compartment of F-1, a transfer cell.', t1.vol),
-  }, mesh(t1.geo, fuelMat)));
+  }, tankBody(t1.geo)));
   tanks.push(P('F-1B pump box (forward feed cell)', {
     system: 'Fuel', material: 'Integral tank over the ducts and the front of the main weapons bay, with boost pumps', mass: kgV(vols.f1b),
     explode: [0.3, 2.05, 0],
     desc: tdesc(CAP.f1b, 'The aft part of F-1, saddled over the inlet ducts and out over the side bays:', 'one of the three feed cells (with A-1 left and right) whose boost pumps keep the engines fed in any attitude.', volF1b, ': the model\'s ducts, sized for the engine\'s airflow, take part of the space it wraps round'),
-  }, mesh(merge([t1b.geo, ...lobes.map((l) => l.L1.geo)]), fuelMat)));
+  }, tankBody(merge([t1b.geo, ...lobes.map((l) => l.L1.geo)]), { ribs: 0.37 })));
   tanks.push(P('Centre fuselage tank (F-2)', {
     system: 'Fuel', material: 'Integral tank wrapped over the inlet ducts and the main weapons bay', mass: kgV(vols.f2),
     explode: [0, 2.15, 0], callout: false,
     desc: tdesc(CAP.f2, 'The largest cell, saddled over both inlet ducts and the main weapons bay and out over the side bays, with the air-refuelling receptacle in a well in its top:', 'a transfer cell; fuel is also the jet\'s main heat sink.', volF2, ': the model\'s ducts, sized for the engine\'s airflow, take part of the space it wraps round'),
-  }, mesh(merge([t2.geo, ...lobes.map((l) => l.L2.geo)]), fuelMat)));
+  }, tankBody(merge([t2.geo, ...lobes.map((l) => l.L2.geo)]), { ribs: 0.42 })));
   for (const side of [1, -1]) {
     const R = side > 0 ? 'right' : 'left';
     tanks.push(P(`A-3 tank (${R})`, {
       system: 'Fuel', material: 'Integral tank over the inlet duct', mass: kgV(vols.a3),
       explode: [-0.3, 2.0, 0.45 * side],
       desc: tdesc(CAP.a3, 'A small cell over the last metre of the inlet duct, where it drops to the engine face:', 'a transfer cell.', t3.vol, ': the model\'s ducts, sized for the engine\'s airflow, the bleed-air ducts and the APU start lines fill the space it would take between and over them (the real duct and cell shapes are not published)'),
-    }, mesh(side > 0 ? t3.geo : mirror(t3.geo), fuelMat)));
+    }, tankBody(side > 0 ? t3.geo : mirror(t3.geo), { ribs: 0.27 })));
     tanks.push(P(`A-1 aft feed tank (${R})`, {
       system: 'Fuel', material: 'Integral tank beside the engine bay, round the titanium boom, with a boost pump', mass: kgV(vols.a1),
       explode: [-0.6, 1.2, 1.1 * side],
       desc: tdesc(CAP.a1, 'Beside the engine bay, from behind the main wheel well aft:', `the ${R} aft feed cell, whose boost pump feeds the ${R} engine.`, t4.vol, ': the rest of the space the T.O. draws beside the engine is taken by the lines, harnesses and engine accessories the model routes there'),
-    }, mesh(side > 0 ? t4.geo : mirror(t4.geo), fuelMat)));
+    }, tankBody(side > 0 ? t4.geo : mirror(t4.geo), { ribs: 0.42 })));
     tanks.push(P(`Wing tank A-2 (${R})`, {
       system: 'Fuel', material: 'Integral (wet) wing box, sealed', mass: kgV(vols.a2),
       explode: [0, 0.8, 2.55 * side],
       desc: `${tdesc(CAP.a2, 'The wing box itself is the tank, between the front and rear spars from the root out to about 90 % of the semi-span (T.O. fuel plan and 3-D view), a band inset from the skins:', 'a transfer cell.', tw.vol)} Two 600 US gal (2,270 L) tanks can be hung on the inboard hardpoints for ferry flights, at the cost of stealth.`,
-    }, mesh(side > 0 ? tw.geo : mirror(tw.geo), fuelMat)));
+    }, mesh(side > 0 ? tw.geo : mirror(tw.geo), F.fuel())));
   }
   // pumps: electric transfer pumps in the wing cells, F-1A and F-2 (the T.O.: transfer cells use gravity, ejector and
   // electric pumps); boost pumps in the three feed cells, F-1B and the two A-1 cells
