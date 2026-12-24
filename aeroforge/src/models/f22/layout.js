@@ -142,8 +142,17 @@ export const bWb = (s) => mono(B_WB, s);              // lower outer corner of t
 export const bZk = (s) => Math.min(mono(B_ZK, s), bW(s) - 0.05);
 export const B_KNEE = 0.2;                             // the chine flange's underside meets the trunk wall 0.2 m below the chine
 
+// The dorsal spine is rounded over the centre line, not a ridge: inside CROWN_R the section is a cubic that is level on
+// the centre line at the side-view profile's height and meets the section's own height and slope at CROWN_R.
+const CROWN_R = 0.45;
+const crown = (f, z) => {
+  const R = CROWN_R, h = 0.002, y0 = f(0), D = f(R) - y0, m = (f(R + h) - f(R - h)) / (2 * h);
+  return y0 + ((3 * D - m * R) / (R * R)) * z * z + ((m * R - 2 * D) / (R * R * R)) * z * z * z;
+};
+
 /** B's upper surface height at lateral position z (0 ≤ z ≤ W). */
-export function upperB(s, z) {
+export function upperB(s, z) { return z < CROWN_R ? crown((q) => upperBnative(s, q), Math.max(0, z)) : upperBnative(s, z); }
+function upperBnative(s, z) {
   const w = bW(s), ht = bHT(s);
   // a crowned deck (fitted to the NAWDC front view: 0.50 m at z 1.0, 0.39 at 1.3), a little fuller over the engine
   // bays so the 1.22 m F119s fit under it; just aft of the canopy the deck is still the narrow dorsal spine
@@ -215,6 +224,10 @@ function upperNeck(s, z) {
   return Lu + (1 - u * u) * (aYC(s) + aHT(s) - L0) + u * u * (ridgeY(s) - L1);
 }
 export function upperA(s, z) {
+  const y = upperAraw(s, z), a = Math.abs(z), f = a < CROWN_R ? smooth(5.15, 5.45, s) : 0;
+  return f > 0 ? lerp(y, crown((q) => upperAraw(s, q), a), f) : y;
+}
+function upperAraw(s, z) {
   if (s <= NECK_S0) return upperAnative(s, z);
   const nk = upperNeck(Math.min(s, S_AB), z);
   return s >= NECK_S0 + NECK_IN ? nk : lerp(upperAnative(s, z), nk, smooth(NECK_S0, NECK_S0 + NECK_IN, s));

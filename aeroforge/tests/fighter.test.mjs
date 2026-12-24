@@ -776,3 +776,28 @@ test('exploded view: every part has a staged track, mirrored left to right, and 
   assert.equal(ELEMENTS, 1956); assert.equal(g.pts.length, 1956);
   close(g.pitch, 0.0157, 0.0015, 'element pitch m');
 });
+
+test('the spine behind the canopy is rounded, with one shading normal across the centre line', { skip: !three && 'three.js is not installed for node' }, async () => {
+  for (let s = 5.45; s < 9; s += 0.15) {
+    const top = L.topAt(s, 0);
+    assert.ok(Math.abs(L.topAt(s, 0.004) - top) / 0.004 < 0.03, `no ridge at s ${s.toFixed(2)}`);
+    close(top, s < L.S_AB ? L.aYC(s) + L.aHT(s) : L.bHT(s), 1e-3, 'the side-view profile is kept');
+  }
+  const { gridSurface } = await import('../src/models/f22/frame.js');
+  const rings = []; for (let s = 5.5; s <= 6.8; s += 0.1) rings.push(L.ringA(s).pts);
+  const N = gridSurface(rings, { closed: true }).attributes.normal, cols = rings[0].length + 1;
+  for (let i = 0; i < rings.length; i++) for (const k of ['getX', 'getY', 'getZ']) close(N[k](i * cols), N[k](i * cols + cols - 1), 1e-6, 'seam normals agree');
+});
+
+test('nothing sticks out past the published span, length and height', { skip: !three && 'three.js is not installed for node' }, async () => {
+  const { buildFighter } = await import('../src/models/fighter.js');
+  const v = buildFighter(); v.update(0, 0); v.root.updateMatrixWorld(true);
+  const inv = new three.Matrix4().copy(v.root.matrixWorld).invert(), a = new three.Vector3(), box = new three.Box3();
+  for (const part of v.parts) part.traverse((o) => {
+    if (!o.isMesh || o.userData.fx) return;
+    const M = new three.Matrix4().multiplyMatrices(inv, o.matrixWorld), pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) box.expandByPoint(a.fromBufferAttribute(pos, i).applyMatrix4(M));
+  });
+  const d = box.getSize(new three.Vector3());
+  close(d.x, 18.92, 0.03, 'length m'); close(d.z, 13.56, 0.01, 'span m'); close(d.y, 5.08, 0.03, 'height m');
+});

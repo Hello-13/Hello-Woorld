@@ -41,6 +41,16 @@ export function gridSurface(rings, { closed = false, keep = null, uv = 'metric-x
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
+  if (closed) {
+    // the first and last columns are the same line (the crown): share their normals, or it shows as a crease
+    const N = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let i = 0; i < m; i++) {
+      const p = i * cols, q = p + cols - 1;
+      a.fromBufferAttribute(N, p); b.fromBufferAttribute(N, q);
+      if (a.lengthSq() < 0.5 || b.lengthSq() < 0.5 || a.dot(b) < 0.5) continue;      // a hole's edge, or a real corner
+      a.add(b).normalize(); N.setXYZ(p, a.x, a.y, a.z); N.setXYZ(q, a.x, a.y, a.z);
+    }
+  }
   return g;
 }
 

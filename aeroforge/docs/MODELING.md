@@ -142,6 +142,20 @@ the datum, systems in layers, engines out and then split along their shaft. A ve
 camera direction for the open view and the captions; `inside` names the parts nothing can see while it is
 whole, which are then not drawn. `X` or the play button runs the sequence.
 
+Keep the `inside` list honest: a part that shows through an intake, a nozzle or a wheel well must not be on
+it. The F-22A's was checked by drawing the hidden parts from 71 outside views and counting the pixels.
+
+## The F-22A's finish and insides
+
+- `f22/finish.js` paints one atlas for the whole jet (camouflage, seams, fasteners, sealant bands) and picks a
+  chart from the surface normal, so doors line up with the skin round them and lines stay 4 mm wide at any
+  zoom. The camouflage is laid out in plan and is read from the plan chart on every upward-facing surface.
+- `f22/tanks.js` builds the fuel cells and what a skin looks like from inside: laminate, hat stiffeners,
+  fastener rows, and white ribbed pans with dark edge seals on the doors. Insides carry `userData.inner` and
+  are drawn only once the view opens.
+- `f22/pilot.js` is the pilot; `f22/machines.js` holds turbomachines such as the air-cycle pack.
+- A closed `gridSurface` shares its normals across the first and last columns, so no crease shows on the crown.
+
 ## The open-sky look (in flight)
 
 `engine/skyvol.js` draws the flight backdrop as a real place: a spherical Earth with an ocean at

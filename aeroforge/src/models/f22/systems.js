@@ -430,10 +430,12 @@ export function buildSystems(ctx) {
     // refuel manifold: from the receptacle down into F-2 and along the spine under the upper skin to every cell, with
     // a branch into each wing cell beside the transfer line
     const m = [];
-    const sp = (sv, zz = 0.06) => [sv, FR.topAt(sv, zz) - 0.035, zz];
+    // (the spine's profile is hollow behind the canopy: follow it closely there, clear of the skin)
+    const sp = (sv, zz = 0.06) => [sv, FR.topAt(sv, zz) - (sv < 9 ? 0.046 : 0.035), zz];
+    const along = (a, b, n = 8) => Array.from({ length: n + 1 }, (_, i) => sp(a + ((b - a) * i) / n));
     m.push(FR.pipe([[s1 - 0.02, FR.topAt(s1, 0) - 0.17, 0], [s1 + 0.06, FR.topAt(s1 + 0.06, 0) - 0.12, 0.04], sp(s1 + 0.1), sp(FT.a3[0] + 0.3), sp(11.6), sp(FT.a1[0] - 0.1)], 0.03, 6, 20));
     m.push(FR.pipe([[s1 - 0.1, FR.topAt(s1 - 0.1, 0) - 0.2, 0], [s1 - 0.1, 0.2, 0.02], [s1 - 0.12, 0.05, 0.02]], 0.024, 6, 6));            // into F-2
-    m.push(FR.pipe([sp(s0 - 0.08), sp(s0 - 0.6), sp(FT.f1b[1] - 0.1), sp(FT.f1b[0] + 0.2), [FT.f1b[0] + 0.1, FR.topAt(FT.f1b[0] + 0.1, 0.06) - 0.12, 0.06]], 0.024, 6, 20));
+    m.push(FR.pipe([sp(s0 - 0.08), ...along(s0 - 0.6, FT.f1b[0] + 0.2), [FT.f1b[0] + 0.1, FR.topAt(FT.f1b[0] + 0.1, 0.06) - 0.12, 0.06]], 0.024, 8, 48));
     m.push(FR.pipe([[s0 - 0.08, FR.topAt(s0 - 0.08, 0.06) - 0.035, 0.06], [s0 + 0.02, FR.topAt(s0, 0) - 0.18, 0.04], [s0 + 0.06, FR.topAt(s0, 0) - 0.2, 0.0]], 0.024, 6, 6));
     for (const side of [1, -1]) m.push(FR.pipe(inside([sp(FT.a1[0] - 0.12), [FT.a1[0] - 0.08, FR.topAt(FT.a1[0] - 0.08, 0.2) - 0.035, side * 0.2], [FT.a1[0] - 0.05, FR.topAt(FT.a1[0], 0.75) - 0.04, side * 0.75], [FT.a1[0] + 0.1, FR.topAt(FT.a1[0] + 0.1, 1.0) - 0.06, side * 1.0]], 0.03), 0.022, 6, 12));   // (into A-1's inboard top corner, clear of the vent, inert-gas and transfer lines further out)
     for (const side of [1, -1]) m.push(FR.pipe([[9.42, -0.08, side * 2.13], [9.37, -0.18, side * 1.9], [9.33, -0.24, side * 1.45], [9.32, -0.2, side * 1.28]], 0.02, 6, 10));
@@ -483,10 +485,10 @@ export function buildSystems(ctx) {
     // vent system: a vent gallery along the spine from the cells' high points aft to the left A-1 cell and out
     // along the left wing's rear spar to the vent outlet under the left wing (T.O. bottom view: "fuel vent" at
     // s ≈ 13.1, z ≈ −3.5); dump line aft along the keel to the stinger between the nozzles
-    const v = [], sv = (s, zz) => [s, FR.topAt(s, zz) - 0.035, zz];
+    const v = [], sv = (s, zz) => [s, FR.topAt(s, Math.abs(zz)) - (s < 9 ? 0.05 : 0.035), zz];
     const wv = FR.wingSection(3.5), xv = 13.1, yv = FR.wingY(3.5) - naca00((xv - FR.wingLE(3.5)) / wv.chord, wv.t) * wv.chord + 0.012;
     // (round the outboard side of the refuelling receptacle's well, between the inert-gas line and fly-by-wire channel C)
-    v.push(FR.pipe([sv(7.0, -0.1), sv(8.4, -0.1), sv(9.2, -0.1), sv(FR.AR.s0 - 0.12, -0.255), sv(FR.AR.s1 + 0.1, -0.255), sv(10.65, -0.12), sv(11.3, -0.12), sv(12.1, -0.16), [12.35, FR.topAt(12.35, 0.9) - 0.04, -0.9], [FT.a1[0] + 0.35, FR.topAt(FT.a1[0] + 0.35, 1.45) - 0.06, -1.45], [13.5, FR.topAt(13.5, 1.9) - 0.035, -1.95], [13.98, FR.wingY(2.3), -2.3], [13.98, FR.wingY(3.2), -3.2], [xv, FR.wingY(3.5) - 0.02, -3.5], [xv, yv + 0.02, -3.5]], 0.02, 6, 60));
+    v.push(FR.pipe([...[7.0, 7.25, 7.5, 7.75, 8.0, 8.3, 8.7, 9.2].map((s) => sv(s, -0.1)), sv(FR.AR.s0 - 0.12, -0.255), sv(FR.AR.s1 + 0.1, -0.255), sv(10.65, -0.12), sv(11.3, -0.12), sv(12.1, -0.16), [12.35, FR.topAt(12.35, 0.9) - 0.04, -0.9], [FT.a1[0] + 0.35, FR.topAt(FT.a1[0] + 0.35, 1.45) - 0.06, -1.45], [13.5, FR.topAt(13.5, 1.9) - 0.035, -1.95], [13.98, FR.wingY(2.3), -2.3], [13.98, FR.wingY(3.2), -3.2], [xv, FR.wingY(3.5) - 0.02, -3.5], [xv, yv + 0.02, -3.5]], 0.02, 6, 60));
     v.push(FR.cylX(xv, yv, -3.5, 0.08, 0.025, 0.02, 10));
     const d = [FR.pipe([[FT.a1[0] + 0.12, -0.15, -1.25], [12.7, -0.2, -1.2], [13.2, FR.topAt(13.2, 0.25) - 0.06, -0.06], [14.6, FR.topAt(14.6, 0.06) - 0.07, -0.06], [15.6, 0.15, -0.05], [16.6, 0.0, 0.0], [17.0, -0.055, 0.0], [17.2, -0.085, 0.0]], 0.025, 6, 40), FR.cylX(17.37, -0.108, 0, 0.34, 0.013, 0.015, 20)];
     P('Fuel vent & dump system', {

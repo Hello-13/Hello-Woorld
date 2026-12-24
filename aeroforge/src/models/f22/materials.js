@@ -11,7 +11,7 @@ const std = (k, p) => once(k, () => new THREE.MeshStandardMaterial(p));
 
 /** Cap the mirror image of the studio's lamps on a polished shell, so it stays a glint and doesn't flood the frame with bloom. */
 function glint(m, max) {
-  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight /= 1.0 + outgoingLight / ${max.toFixed(2)};\n#include <opaque_fragment>`); };
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = max( outgoingLight, vec3( 0.0 ) );\noutgoingLight /= 1.0 + outgoingLight / ${max.toFixed(2)};\n#include <opaque_fragment>`); };
   m.customProgramCacheKey = () => `glint${max}`;
   return m;
 }
@@ -46,7 +46,7 @@ export const F = {
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   }), 1.1)),
   // flush apertures: radio-transparent covers left in their own tan finish, as they show in photographs
-  aperture: () => std('f22.aperture', { color: 0x8d8272, roughness: 0.6, metalness: 0.05 }),
+  aperture: () => std('f22.aperture', { color: 0x7d7568, roughness: 0.6, metalness: 0.05 }),
   /** Nozzle flap inner faces: heat-stained ceramic-coated panels with slanting rows of cooling holes (metric UVs). */
   nozzleHot: () => once('f22.nozzleHot', () => hotPanel('hot', '#6d655d', '#80766a', '#514a44', 25)),
   /** Nozzle side walls: paler panels with close, level rows of cooling holes. */

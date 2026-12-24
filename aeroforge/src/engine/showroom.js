@@ -329,7 +329,7 @@ export class Showroom {
       this.reflector.material.uniforms.tDepth.value = rt.depthTexture;
     }
     {
-      // The floor reads a mip chain of the reflection, and one NaN / Inf pixel in it (a part's
+      // The floor reads a mip chain of the reflection, and one NaN, infinite or hugely negative pixel in it (a part's
       // shader under the mirrored camera) poisons every coarser mip over it into an aligned black
       // block. So the mirror image is copied once through a NaN guard into the texture the floor
       // samples, and mipmaps are built from that copy.
@@ -343,7 +343,7 @@ export class Showroom {
           void main() {
             vec4 c = texture2D(tDiffuse, vUv);
             bool ok = all(lessThan(abs(c), vec4(60000.0))) && !any(isnan(c)) && !any(isinf(c));
-            gl_FragColor = ok ? c : vec4(0.0, 0.0, 0.0, 1.0);
+            gl_FragColor = ok ? vec4(clamp(c.rgb, 0.0, 64.0), c.a) : vec4(0.0, 0.0, 0.0, 1.0);   // (light is never negative)
           }`,
         depthTest: false, depthWrite: false,
       });

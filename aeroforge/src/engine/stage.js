@@ -238,7 +238,7 @@ const SanitizeShader = {
       vec4 c = texture2D(tDiffuse, vUv);
       // the comparison is false for NaN and for +/-Inf, so it catches both
       bool ok = all(lessThan(abs(c), vec4(60000.0))) && !any(isnan(c)) && !any(isinf(c));
-      gl_FragColor = ok ? c : vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = ok ? vec4(max(c.rgb, 0.0), c.a) : vec4(0.0, 0.0, 0.0, 1.0);
     }`,
 };
 

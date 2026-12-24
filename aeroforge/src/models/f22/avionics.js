@@ -246,7 +246,9 @@ export function buildAvionics(ctx) {
   {
     const red = [], green = [], white = [], form = [];
     for (const { side, le, chord } of ctx.wingTips) {
-      const lens = new THREE.SphereGeometry(0.045, 12, 8).scale(1.6, 0.6, 0.6).translate(le.x - 0.15 * chord, le.y, le.z + side * 0.005);
+      const lens = new THREE.SphereGeometry(0.045, 32, 20).scale(1.5, 0.34, 0.6);
+      { const p = lens.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, side * Math.min(0.0015, side * p.getZ(i))); lens.computeVertexNormals(); }   // a flush lens: cut off flat at the tip
+      lens.translate(le.x - 0.15 * chord, le.y, le.z);
       (side > 0 ? green : red).push(lens);
       form.push(new THREE.BoxGeometry(0.5, 0.006, 0.05).translate(le.x - 0.55 * chord, le.y + 0.03, le.z - side * 0.15));
     }

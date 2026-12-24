@@ -48,8 +48,15 @@ const BODY = /* glsl */`
 		const float K = 1.0 / ${SPAN.toFixed(3)};
 		vec2 uv = ( p + vec2( 0.0, row ) ) * K; gx *= K; gy *= K;
 		vec4 t = textureGrad( rapTone, uv, gx, gy );
+		// the camouflage is laid out in plan, so it runs on down the steep upper sides instead of ending where the chart changes
+		vec2 cq = p, cuv = uv, cx = gx, cy = gy;
+		if ( rapFin < 0.5 && rn.y > 0.0 && abs( rn.z ) > abs( rn.y ) ) {
+			float sg = vRapP.z < 0.0 ? -1.0 : 1.0;
+			cq = vec2( p.x, sg * vRapP.z ); cuv = ( cq + vec2( 0.0, ${CHART.top.toFixed(3)} ) ) * K; cx = vec2( -dx.x, sg * dx.z ) * K; cy = vec2( -dy.x, sg * dy.z ) * K;
+			t.r = textureGrad( rapTone, cuv, cx, cy ).r;
+		}
 		// (the camouflage is sprayed by hand to a common pattern, so the two sides of a jet never quite match)
-		if ( vRapP.z < 0.0 ) t.r = textureGrad( rapTone, uv + K * vec2( 0.16 * sin( p.y * 1.7 + 0.6 ), 0.13 * sin( p.x * 1.1 ) ), gx, gy ).r;
+		if ( vRapP.z < 0.0 ) t.r = textureGrad( rapTone, cuv + K * vec2( 0.16 * sin( cq.y * 1.7 + 0.6 ), 0.13 * sin( cq.x * 1.1 ) ), cx, cy ).r;
 		vec2 l = textureGrad( rapSeam, uv, gx, gy ).rg;
 		float mPerT = ${SPAN.toFixed(3)} / rapSize;                                              // metres per texel
 		float tpp = max( sqrt( length( gx ) * length( gy ) ) * rapSize, 1e-3 );                   // texels per pixel
@@ -348,7 +355,7 @@ function paintTone(size) {
     q.fillStyle = g(0.44); poly(q, [[0, 0], ...t.map(([s, z]) => [s - 0.045, z]), [0, 1.0]]);
   }
   let q = metric(band, 'top');
-  q.fillStyle = g(0.86);
+  q.fillStyle = g(0.72);
   for (const [a, b, z0, z1] of [[7.4, 7.66, 0.34, 1.08], [9.08, 9.36, 0.36, 1.06]]) poly(q, [...teeth(a, z0, z1, 0.105), ...teeth(b, z0, z1, 0.105).reverse()]);
   poly(q, [[10.38, 0], [10.72, 0.3], [10.72, 0]]);
   poly(q, [[8.86, 0], [8.86, 0.36], [9.4, 0.17], [9.4, 0]]);            // guide marking ahead of the refuelling receptacle
