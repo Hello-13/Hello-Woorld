@@ -2,6 +2,7 @@
 // modules share.
 
 import * as THREE from 'three';
+import { mergeGeometries } from '../../engine/geometry.js';
 import { X, SN, wingWarpS } from './layout.js';
 
 export * from './layout.js';
@@ -73,8 +74,16 @@ export function cylX(s, y, z, len, r0, r1 = r0, seg = 24, open = false) {
 /** Tube through station-space points [[s, y, z], …]. */
 export function pipe(points, r = 0.02, seg = 6, tubular = null) {
   const curve = new THREE.CatmullRomCurve3(points.map(([s, y, z]) => new THREE.Vector3(X(s), y, z)), false, 'catmullrom', 0.2);
-  return new THREE.TubeGeometry(curve, tubular || Math.max(8, points.length * 6), r, seg, false);
+  const tube = new THREE.TubeGeometry(curve, tubular || Math.max(8, points.length * 6), r, r > 0.004 ? Math.max(seg, 12) : seg, false);
+  // couplings / P-clamps: a bevelled band round the line about every half metre
+  const L = curve.getLength(), n = r < 0.006 || L < 0.35 ? 0 : Math.min(8, Math.round(L / 0.5)), out = [tube];
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n, w = Math.min(0.016, r * 1.1), e = Math.min(0.004, r * 0.3), p = curve.getPointAt(u), t = curve.getTangentAt(u);
+    out.push(new THREE.LatheGeometry([[r * 0.9, -w], [r + e * 0.6, -w], [r + e, -w * 0.7], [r + e, w * 0.7], [r + e * 0.6, w], [r * 0.9, w]].map(([x, y]) => new THREE.Vector2(x, y)), 12).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t)).translate(p.x, p.y, p.z));
+  }
+  return n ? mergeGeometries(out) : tube;
 }
+
 
 /** Squeeze wing geometry built on the structural chord (wingSection) onto the real trailing edge, in place
  *  (layout.wingWarpS: nothing ahead of the flaperon hinge line moves). Returns the geometry. */

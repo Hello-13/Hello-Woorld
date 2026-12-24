@@ -91,6 +91,7 @@ export const F = {
   // detail-kit hardware: cadmium-olive connector shells, data plates, machined and anodised housings, primer
   connector: () => std('f22.connector', { color: 0x7d7a55, roughness: 0.38, metalness: 0.8 }),
   label: () => std('f22.label', { color: 0xc9ccc8, roughness: 0.5, metalness: 0.25 }),
+  nozzleRib: () => std('f22.nozzleRib', { color: 0x6f6a66, roughness: 0.48, metalness: 0.9 }),
   machined: () => std('f22.machined', { color: 0x8f959a, roughness: 0.5, metalness: 0.85 }),
   anodised: () => std('f22.anodised', { color: 0x4d5a63, roughness: 0.42, metalness: 0.75 }),
   castMg: () => std('f22.castMg', { color: 0x8a8f7c, roughness: 0.62, metalness: 0.45 }),

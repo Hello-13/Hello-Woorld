@@ -20,6 +20,7 @@ import { isa } from '../src/physics/atmosphere.js';
 import { flight, maxLevelMach, trimAlpha, installedThrust } from '../src/models/f22/performance.js';
 import * as L from '../src/models/f22/layout.js';
 import TOUR from '../src/learn/tours/fighter.js';
+import { TYRE } from '../src/models/f22/fittings.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 const DEG = Math.PI / 180;
@@ -455,15 +456,15 @@ test('serpentine ducts hide the fan face: no straight line through the inlet rea
   assert.equal(seen, 0, `${seen} fan-face rays escape the inlet`);
 });
 
-// tyre surface points ([s, y, z]) of a wheel pose { centre, axle }: a torus of the tyre's radius and section width
-function tyrePts(P, R, W, nu = 48, nv = 12) {
-  const n = P.axle, tube = Math.min(W / 2, R * 0.32), sc = W / 2 / tube;
+// tyre surface points ([s, y, z]) of a wheel pose { centre, axle }: the drawn tyre's own section (fittings.TYRE) swept round
+function tyrePts(P, R, W, nu = 48) {
+  const n = P.axle, sec = [...TYRE.map(([x, r]) => [x * W, r * R]), [0.15 * W, 0.996 * R], [0, R]]; for (const [h, r] of sec.slice(0, -1)) sec.push([-h, r]);
   const ref = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   let u0 = cr(n, ref); const l = Math.hypot(...u0); u0 = u0.map((v) => v / l);
   const v0 = cr(n, u0), out = [];
-  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
-    const a = (i / nu) * 2 * Math.PI, b = (j / nv) * 2 * Math.PI, rr = R - tube + tube * Math.cos(b), h = tube * Math.sin(b) * sc;
+  for (let i = 0; i < nu; i++) for (const [h, rr] of sec) {
+    const a = (i / nu) * 2 * Math.PI;
     out.push([0, 1, 2].map((k) => P.centre[k] + rr * (u0[k] * Math.cos(a) + v0[k] * Math.sin(a)) + h * n[k]));
   }
   return out;

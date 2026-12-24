@@ -11,6 +11,7 @@ import { plumeMaterial, plumeMesh } from '../../engine/effects.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
+import { kitGroup, along, flapBack, engineControl } from './fittings.js';
 import { ductLiner, ductFinish, lipNose } from './inlet.js';
 
 const { X, lerp, EM } = FR;
@@ -286,6 +287,9 @@ export function buildPropulsion(ctx) {
       inner.position.copy(throat).multiplyScalar(-1);
       pivot.add(inner);
       inner.add(mesh(merge([div(1), div(-1)]), F.nozzleHot()));
+      // the flaps' cold sides: shallow machined pockets between ribs, hinge knuckles along the leading edge
+      const cold = (g, sgn, sa, ya, sb, yb, o) => g.add(kitGroup((k) => along(k, new THREE.Vector3(sx(sa), yc + sgn * ya, zc), new THREE.Vector3(sx(sb), yc + sgn * yb, zc), new THREE.Vector3(0, sgn, 0), () => flapBack(k, 'nozzleRib', Math.hypot(sb - sa, yb - ya), 2 * fw, 0.006, o))));
+      for (const sgn of [1, -1]) cold(inner, sgn, S_THR, 0.26, S_EXIT + 0.06, divY(S_EXIT + 0.06) + 0.0205, { nl: 12, nx: 6, hinge: [0.02], r: 0.013, taper: 1 - (0.86 * NW) / (S_EXIT + 0.06 - S_THR) });
       // plume (effect)
       const pm = plumeMaterial({ core: 0xfff3d6, outer: 0xff6a20, diamonds: 1.2 });
       const plume = plumeMesh(0.3, 0.12, 6.5, pm);
@@ -314,6 +318,7 @@ export function buildPropulsion(ctx) {
           return [sx(s), lerp(yLE(z), yTE, t) + sgn * 0.035 * Math.sin(Math.PI * Math.min(1, t)) * t, z];
         }));
         g.add(mesh(slab(grid, (p, r) => [0, -sgn * lerp(0.035, 0.014, r / (TS.length - 1)), 0], new THREE.Vector3(0, sgn, 0)), F.wing()));
+        g.add(kitGroup((k) => { const t0 = 0.04, t1 = 0.62, y = (t) => lerp(yLE(zc), yTE, t) - sgn * lerp(0.035, 0.014, t); along(k, new THREE.Vector3(sx(lerp(S_EXT, S_EXIT, t0)), y(t0), zc), new THREE.Vector3(sx(lerp(S_EXT, S_EXIT, t1)), y(t1), zc), new THREE.Vector3(0, -sgn, 0), () => flapBack(k, 'laminateRib', (S_EXIT - S_EXT) * (t1 - t0), 2 * NW - 0.06, 0.005, { nl: 8, nx: 5, hinge: [0], r: 0.01 })); }));
         return p;
       };
       const extU = ext(1), extL = ext(-1);
@@ -324,11 +329,13 @@ export function buildPropulsion(ctx) {
         desc: 'The fixed part of the 2-D nozzle: a transition duct that turns the round augmentor exit into a rectangle, and flat sidewalls 1.0 m apart that carry the flap hinges. The nozzle ends between the tail booms, which, with the flat sides and the rectangular exit, shield the hot turbine from view.',
       }, [mesh(trans, F.nozzleIn()), mesh(planUV(merge(walls), true), F.nozzleWall()), mesh(merge(seals), F.black())]);
       tp.userData.part.thermalRole = 'nozzle';
+      const convBack = new THREE.Group();
+      for (const sgn of [1, -1]) cold(convBack, sgn, S_CONV, 0.355, S_THR, 0.245, { nl: 12, nx: 4, hinge: [0.03, 0.97], r: 0.011 });
       const cv = P(`Nozzle convergent flaps (${R})`, {
         system: 'Propulsion', material: 'Cooled nickel-alloy flaps', mass: 70,
         explode: [-2.45, -0.75, 0.85 * side],
         desc: 'Upper and lower convergent flaps squeeze the flow down to the throat, the narrowest point, where it reaches the speed of sound. The throat area is fully variable: it opens up for afterburner, when the hotter, larger-volume gas needs more room.',
-      }, mesh(merge([conv(1), conv(-1)]), F.nozzleIn()));
+      }, [mesh(merge([conv(1), conv(-1)]), F.nozzleIn()), convBack]);
       cv.userData.part.thermalRole = 'nozzle';
       const dv = P(`Nozzle divergent (vectoring) flaps (${R})`, {
         system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) and nickel flaps, chevron trailing edges', mass: 150,
@@ -481,7 +488,7 @@ export function buildPropulsion(ctx) {
       // dual-channel FADEC on the lower outboard side of the case, with its harness up the side and along the case
       const th = side > 0 ? 0.542 : Math.PI - 0.542;
       const fy = yc - 0.33, fz = zc + side * 0.55;
-      const fd = [new THREE.BoxGeometry(0.4, 0.2, 0.08).rotateX(th).translate(X(EM(14.75)), fy, fz)];
+      const fd = [];
       fd.push(FR.pipe([[EM(14.55), fy + 0.06, fz], [EM(14.4), yc - 0.12, zc + side * 0.61], [EM(14.0), yc, zc + side * 0.61]], 0.012, 5));
       // colour-coded harnesses along the case from the FADEC, and the engine's own sensors
       {
@@ -507,7 +514,7 @@ export function buildPropulsion(ctx) {
         system: 'Propulsion', material: 'Dual-redundant digital engine controller (Hamilton Standard), fuel cooled', mass: 18,
         explode: [0.0, 0.5, 1.15 * side],
         desc: 'Full-authority digital engine control: two independent channels schedule fuel flow, variable vanes, nozzle area and vectoring, and talk directly to the vehicle-management computers, which makes the F119 stall-resistant and tolerant of slamming the throttles.',
-      }, mesh(merge(fd), F.box()));
+      }, [kitGroup((k) => k.at(X(EM(14.75)), fy, fz, [th, 0, 0], () => engineControl(k, 0.4, 0.2, 0.08))), mesh(merge(fd), F.black())]);
     }
   }
 }

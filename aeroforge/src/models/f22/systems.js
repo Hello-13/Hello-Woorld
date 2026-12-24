@@ -17,6 +17,7 @@ import { naca00, mirrorZ } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { tankBody } from './tanks.js';
+import { kitGroup, receptacle } from './fittings.js';
 import { merge, slab, hinge, mirror, toothedGrid, rectTube } from './util.js';
 
 const { X, mono, lerp, smooth, WM } = FR;
@@ -327,7 +328,7 @@ export function buildSystems(ctx) {
       system: 'Fuel', material: 'Integral (wet) wing box, sealed', mass: kgV(vols.a2),
       explode: [0, 0.8, 2.55 * side],
       desc: `${tdesc(CAP.a2, 'The wing box itself is the tank, between the front and rear spars from the root out to about 90 % of the semi-span (T.O. fuel plan and 3-D view), a band inset from the skins:', 'a transfer cell.', tw.vol)} Two 600 US gal (2,270 L) tanks can be hung on the inboard hardpoints for ferry flights, at the cost of stealth.`,
-    }, mesh(side > 0 ? tw.geo : mirror(tw.geo), F.fuel())));
+    }, tankBody(side > 0 ? tw.geo : mirror(tw.geo), { ribs: 0.6, stringers: 0.3, depth: 0.007 })));
   }
   // pumps: electric transfer pumps in the wing cells, F-1A and F-2 (the T.O.: transfer cells use gravity, ejector and
   // electric pumps); boost pumps in the three feed cells, F-1B and the two A-1 cells
@@ -395,12 +396,13 @@ export function buildSystems(ctx) {
     const { s0, s1, z: zw } = FR.AR;
     const prof = (s) => [[zw, FR.topAt(s, zw) - 0.01], [zw - 0.03, FR.topAt(s, 0) - 0.24], [-zw + 0.03, FR.topAt(s, 0) - 0.24], [-zw, FR.topAt(s, zw) - 0.01]].map(([z, y]) => [X(s), y, z]);
     g.push(FR.gridSurface([prof(s0), prof((s0 + s1) / 2), prof(s1)], { closed: false, uv: 'n' }));
-    g.push(FR.cylX(s1 - 0.08, FR.topAt(s1 - 0.08, 0) - 0.17, 0, 0.12, 0.05, 0.08, 14));
+    const yR = FR.topAt(s1, zw) - 0.012, tilt = Math.atan2(FR.topAt(s0, zw) - FR.topAt(s1, zw), s1 - s0);
+    const rec = kitGroup((k) => k.at(X(s1), yR, 0, [0, 0, tilt], () => receptacle(k, (s1 - s0) / Math.cos(tilt), zw, 0.225)));
     P('Air-refuelling receptacle', {
       system: 'Fuel', material: 'Aluminium slipway and receptacle', mass: 25,
       explode: [0.2, 2.7, 0],
       desc: 'A USAF flying-boom receptacle on the spine over the mid fuselage, under a pair of doors (T.O. 00-105E-9 panel map), in its own well in the top of F-2; painted guide markings on the spine ahead of it lead the boom in. At full rate a tanker can refill the internal tanks in a few minutes.',
-    }, mesh(merge(g), F.yellow()));
+    }, [mesh(merge(g), F.boxLight()), rec]);
     const doors = [];
     for (const side of [1, -1]) {
       const grid = toothedGrid((s, u) => { const z = side * lerp(0.005, zw, u); return [X(s), FR.topAt(s, Math.abs(z)) + 0.003, z]; }, [s0, (s0 + s1) / 2, s1], { width: zw - 0.005 });
@@ -461,7 +463,9 @@ export function buildSystems(ctx) {
   {
     // quantity probes: capacitance probes standing in each cell, each 3 cm clear of the cell's top and bottom
     const g = [];
-    const probe = (s, z, y0, y1) => { if (y1 - y0 > 0.06) g.push(new THREE.CylinderGeometry(0.012, 0.012, y1 - y0, 6).translate(X(s), (y0 + y1) / 2, z)); };
+    // outer tube with its terminal head, foot and stand-off collars
+    const gauge = (x, y0, y1, z, r) => { const c = (y, l, R) => g.push(new THREE.CylinderGeometry(R, R, l, 20).translate(x, y, z)); c((y0 + y1) / 2, y1 - y0, r); c(y0 + 0.006, 0.012, r * 1.7); c(y1 - 0.01, 0.02, r * 2); for (let i = 1; i < 4; i++) c(y0 + ((y1 - y0) * i) / 4, 0.008, r * 1.35); };
+    const probe = (s, z, y0, y1) => { if (y1 - y0 > 0.06) { gauge(X(s), y0, y1, z, 0.012); } };
     probe(6.4, 0.35, -0.452, FR.topAt(6.4, 0.35) - 0.1);
     probe(7.42, -0.1, -0.305, FR.topAt(7.42, 0.1) - 0.1);
     for (const [sv, zz] of [[8.4, 0.09], [9.0, -0.09], [10.1, 0.09]]) probe(sv, zz, -0.262, FR.topAt(sv, Math.abs(zz)) - 0.1 - (sv > FR.AR.s0 - 0.1 && sv < FR.AR.s1 + 0.1 ? 0.26 : 0));
@@ -472,7 +476,7 @@ export function buildSystems(ctx) {
         const sec = FR.wingSection(z);
         const sx = sec.le[0] - 0.42 * sec.chord;
         const h = naca00(0.42, sec.t) * sec.chord * (FR.FUEL.wingK + 0.01);   // floor to roof of the wing cell (FUEL.wingK)
-        g.push(new THREE.CylinderGeometry(0.01, 0.01, 2 * h, 6).translate(sx, sec.le[1], side * z));
+        gauge(sx, sec.le[1] - h, sec.le[1] + h, side * z, 0.01);
       }
     }
     P('Fuel quantity probes', {

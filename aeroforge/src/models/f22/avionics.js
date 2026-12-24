@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mesh } from '../../engine/assembly.js';
 import { M } from '../../engine/materials.js';
 import { naca00 } from '../../engine/geometry.js';
+import { kitGroup, apertureBack, eyeBack, onSkin, shelfDetail } from './fittings.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab } from './util.js';
@@ -71,7 +72,11 @@ export function buildAvionics(ctx) {
       system: 'Avionics', material: 'Single-piece machined aluminium racks with liquid-cooled (PAO) cold-plate rails', mass: 45,
       explode: [1.75, -0.35, 0],
       desc: 'The forward avionics boxes plug into racks between the radar bulkhead and the cockpit; Flight called these single-piece machined racks the programme\'s most exacting machining job. Liquid coolant flows through the rails under each module, and there is room left for a third CIP.',
-    }, [mesh(merge(g), F.alu()), mesh(merge(c), F.pao())]);
+    }, [mesh(merge(g), F.alu()), mesh(merge(c), F.pao()), kitGroup((k) => {
+      k.at(X(sm), AV.shelfUp, 0, () => shelfDetail(k, L, 0.72)); k.at(X(sm), AV.shelfLo, 0, () => shelfDetail(k, L, 0.84));
+      // coolant manifold up the back of the rack with a quick-disconnect at each rail
+      for (const q of [1, -1]) { k.tube('pao', [[X(AV.s1) - 0.012, AV.shelfLo - 0.03, q * 0.33], [X(AV.s1) - 0.012, (AV.shelfUp + AV.shelfLo) / 2, q * 0.33], [X(AV.s1) - 0.012, AV.shelfUp + 0.03, q * 0.33]], 0.01, 14); for (const y of [AV.shelfLo, AV.shelfUp]) k.at(X(AV.s1) - 0.012, y - 0.012, q * 0.33, [0, q * Math.PI / 2, 0], () => k.box('machined', 0.05, 0.022, 0.024, null, null, 0.003)); }
+    })]);
   }
   P('CNI suite (AN/ASQ-220)', {
     system: 'Avionics', material: 'Integrated comm / nav / identification modules', mass: 70,
@@ -170,11 +175,13 @@ export function buildAvionics(ctx) {
   }
   {
     const g = [];
+    const backs = [];
     // flush windows: a 6 mm disc laid on the skin's tangent plane (true normal along and across the jet), 2 mm proud
     const eye = (p, n) => {
       const nn = n.clone().normalize();
       const geo = new THREE.CylinderGeometry(0.036, 0.038, 0.006, 6);
       geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), nn));
+      backs.push([p, nn]);
       geo.translate(p.x + nn.x * -0.001, p.y + nn.y * -0.001, p.z + nn.z * -0.001);
       g.push(geo);
     };
@@ -187,7 +194,7 @@ export function buildAvionics(ctx) {
       system: 'Sensors', material: 'Infrared sensor windows', mass: 18, count: 6,
       explode: [0, 0.3, 0.4],
       desc: 'Six infrared sensors give full spherical coverage to warn of a missile launch and cue countermeasures (window positions approximate).',
-    }, mesh(merge(g), F.lens()));
+    }, [mesh(merge(g), F.lens()), kitGroup((k) => { for (const [p, n] of backs) onSkin(k, p, n, () => eyeBack(k, 0.036)); })]);
   }
   {
     const g = [];
@@ -209,6 +216,8 @@ export function buildAvionics(ctx) {
 
   // ================================================================== CNI apertures (communications)
   {
+    // each flush panel with the cavity, frame and feed behind it
+    const panel = (list, feeds = 1) => [mesh(merge(list.map((q) => patchGeo(...q))), F.aperture()), kitGroup((k) => { for (const [p, n, l, w] of list) onSkin(k, p, n, () => apertureBack(k, l, w, 0.022, feeds)); })];
     const top = (s, z) => V(X(s), FR.topAt(s, Math.abs(z)) + 0.003, z);
     const bot = (s, z) => V(X(s), FR.bottomAt(s, z) - 0.003, z);
     // side photographs of the spine and of the belly under the nose show no blade antennas, so the UHF/VHF
@@ -217,29 +226,29 @@ export function buildAvionics(ctx) {
       system: 'Communications', material: 'Flush conformal antenna panels', mass: 4, count: 2,
       explode: [0, 0.85, 0],
       desc: 'Two flush apertures, one on the spine and one on the belly ahead of the main bay, for the voice and data radios (HAVE QUICK, SINCGARS). Photographs show no blade antennas on the spine or belly: like the rest of the CNI suite these sit flush with the skin (positions approximate).',
-    }, mesh(merge([patchGeo(top(SM(9.9), 0), V((FR.topAt(SM(9.9) + 0.1, 0) - FR.topAt(SM(9.9) - 0.1, 0)) / 0.2, 1, 0), 0.3, 0.1), patchGeo(bot(6.6, 0), V(-(FR.bottomAt(6.7, 0) - FR.bottomAt(6.5, 0)) / 0.2, -1, 0), 0.26, 0.1)]), F.aperture()));   // (each laid along the skin's slope)
+    }, panel([[top(SM(9.9), 0), V((FR.topAt(SM(9.9) + 0.1, 0) - FR.topAt(SM(9.9) - 0.1, 0)) / 0.2, 1, 0), 0.3, 0.1], [bot(6.6, 0), V(-(FR.bottomAt(6.7, 0) - FR.bottomAt(6.5, 0)) / 0.2, -1, 0), 0.26, 0.1]]));   // (each laid along the skin's slope)
     P('GPS antenna', {
       system: 'Communications', material: 'Flush patch antenna', mass: 1,
       explode: [0, 1.1, 0],
       desc: 'A flush patch on the spine looking up at the GPS satellites, feeding the embedded GPS in the inertial navigation system.',
-    }, mesh(patchGeo(top(SM(10.8), 0), V(0, 1, 0), 0.14, 0.14), F.aperture()));
+    }, panel([[top(SM(10.8), 0), V(0, 1, 0), 0.14, 0.14]]));
     P('IFF antennas', {
       system: 'Communications', material: 'Flush conformal arrays, upper and lower', mass: 3, count: 2,
       explode: [0, 1.25, -0.4],
       desc: 'Flush arrays above and below the fuselage answer and send identification-friend-or-foe interrogations (including Mode 5); the interrogator can steer its beam so it questions only the target it means to (positions approximate).',
-    }, mesh(merge([patchGeo(top(7.5, 0.42), topNormal(7.5, 0.42), 0.22, 0.06), patchGeo(bot(6.3, 0.2), botNormal(6.3, 0.2), 0.22, 0.06)]), F.aperture()));
+    }, panel([[top(7.5, 0.42), topNormal(7.5, 0.42), 0.22, 0.06], [bot(6.3, 0.2), botNormal(6.3, 0.2), 0.22, 0.06]]));
     P('TACAN & landing-aid antennas', {
       system: 'Communications', material: 'Flush annular-slot and patch antennas', mass: 3, count: 3,
       explode: [0, -1.0, 0.4],
       desc: 'Flush antennas for TACAN (range and bearing to a beacon or tanker) and the instrument landing aids, upper and lower so one is always in view (positions approximate).',
-    }, mesh(merge([patchGeo(top(SM(12.1), 0), V(0, 1, 0), 0.16, 0.16), patchGeo(bot(SM(5.2), 0.3), botNormal(SM(5.2), 0.3), 0.16, 0.1), patchGeo(bot(SM(5.2), -0.3), botNormal(SM(5.2), -0.3), 0.16, 0.1)]), F.aperture()));
+    }, panel([[top(SM(12.1), 0), V(0, 1, 0), 0.16, 0.16], [bot(SM(5.2), 0.3), botNormal(SM(5.2), 0.3), 0.16, 0.1], [bot(SM(5.2), -0.3), botNormal(SM(5.2), -0.3), 0.16, 0.1]]));
     const ifdl = [];
-    for (const side of [1, -1]) ifdl.push(patchGeo(top(SM(11.0), side * 1.25), V(0, 1, side * 0.55), 0.2, 0.08), patchGeo(top(SM(15.6), side * 1.15), V(0, 1, side * 0.4), 0.16, 0.06));
+    for (const side of [1, -1]) ifdl.push([top(SM(11.0), side * 1.25), V(0, 1, side * 0.55), 0.2, 0.08], [top(SM(15.6), side * 1.15), V(0, 1, side * 0.4), 0.16, 0.06]);
     P('IFDL apertures', {
       system: 'Communications', material: 'Flush directional antennas', mass: 4, count: 4,
       explode: [0, 1.4, 0.4],
       desc: 'Directional apertures for the inter/intra-flight data link: they point narrow beams at the other jets in a flight, so the link is very hard for anyone else to detect (positions illustrative).',
-    }, mesh(merge(ifdl), F.aperture()));
+    }, panel(ifdl));
   }
 
   // ================================================================== lighting

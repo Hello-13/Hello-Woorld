@@ -292,17 +292,18 @@ export class Kit {
 /** Split a merged geometry into its connected pieces: [{ geo (non-indexed), box: Box3, corners }]. */
 export function pieces(geometry) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry, P = g.attributes.position.array, nT = P.length / 9;
-  const ids = new Map(), vid = new Int32Array(nT * 3), par = [];
-  const find = (a) => { while (par[a] !== a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+  const ids = new Map(), vid = new Int32Array(nT * 3);
   for (let i = 0; i < nT * 3; i++) {
     const key = `${Math.round(P[i * 3] * 2e4)},${Math.round(P[i * 3 + 1] * 2e4)},${Math.round(P[i * 3 + 2] * 2e4)}`;
     let id = ids.get(key);
-    if (id === undefined) { id = par.length; par.push(id); ids.set(key, id); }
+    if (id === undefined) { id = ids.size; ids.set(key, id); }
     vid[i] = id;
   }
-  for (let t = 0; t < nT; t++) { const a = find(vid[t * 3]), b = find(vid[t * 3 + 1]), c = find(vid[t * 3 + 2]); par[b] = a; par[find(c)] = a; }
+  // joined across shared edges, not points: two drums end to end touch only at the middle of their caps
+  const tp = Int32Array.from({ length: nT }, (_, i) => i), edge = new Map(), root = (a) => { while (tp[a] !== a) { tp[a] = tp[tp[a]]; a = tp[a]; } return a; };
+  for (let t = 0; t < nT; t++) for (let j = 0; j < 3; j++) { const a = vid[t * 3 + j], b = vid[t * 3 + ((j + 1) % 3)], key = a < b ? a * 4194304 + b : b * 4194304 + a, o = edge.get(key); if (o === undefined) edge.set(key, t); else tp[root(t)] = root(o); }
   const sets = new Map();
-  for (let t = 0; t < nT; t++) { const r = find(vid[t * 3]); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(t); }
+  for (let t = 0; t < nT; t++) { const r = root(t); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(t); }
   const out = [];
   for (const tris of sets.values()) {
     const geo = new THREE.BufferGeometry(), corners = new Set(), box = new THREE.Box3(), v = new THREE.Vector3();
@@ -341,6 +342,25 @@ export function asDrum({ geo, box, tris, corners }) {
   }
   return null;
 }
+/** A plain cylinder or frustum at any angle: { dir, r0, r1, l, c } (r1 at the end dir points to), else null. */
+export function tiltedDrum({ geo, tris, corners }) {
+  if (tris < 16 || tris > 400 || corners < 12 || corners > 200) return null;
+  const P = geo.attributes.position, seen = new Map(), v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const k = `${Math.round(v.x * 2e4)},${Math.round(v.y * 2e4)},${Math.round(v.z * 2e4)}`; if (!seen.has(k)) seen.set(k, v.clone()); }
+  const pts = [...seen.values()], c = new THREE.Vector3(), mid = new THREE.Vector3();
+  for (const p of pts) c.add(p); c.multiplyScalar(1 / pts.length);
+  // the middle of a cap is the one corner whose direction from the centre splits all the others into two flat ends
+  for (const q of pts) {
+    const dir = q.clone().sub(c), h = dir.length(); if (h < 0.004) continue; dir.multiplyScalar(1 / h);
+    const t = pts.map((p) => v.subVectors(p, c).dot(dir)), hi = Math.max(...t), lo = Math.min(...t);
+    if (hi - h > 2e-4 || !t.every((x) => hi - x < 2e-4 || x - lo < 2e-4)) continue;
+    let r0 = 0, r1 = 0; const R = pts.map((p, i) => v.subVectors(p, c).addScaledVector(dir, -t[i]).length());
+    R.forEach((r, i) => { if (hi - t[i] < 2e-4) r1 = Math.max(r1, r); else r0 = Math.max(r0, r); });
+    if (!(r0 > 0 && r1 > 0) || !R.every((r, i) => { const m = hi - t[i] < 2e-4 ? r1 : r0; return r < 1e-3 || Math.abs(r - m) < m * 0.06; })) continue;
+    return { dir, r0, r1, l: hi - lo, c: mid.copy(c).addScaledVector(dir, (hi + lo) / 2).clone() };
+  }
+  return null;
+}
 /**
  * Rebuild the plain blocks inside a part as real units, each inside the block's own envelope:
  * build(kit, l, h, w, i, block) draws unit i centred on the frame. Everything else in the part is kept.
@@ -354,10 +374,15 @@ export function refit(part, mats, build, { min = 0.03, round = null, minR = 0.02
     let q = o; while (q && !q.userData.part) q = q.parent;
     if (q !== part) return;
     const keep = [], ps = pieces(o.geometry), blocks = [], drums = [];
-    for (const p of ps) { const s = p.box.getSize(new THREE.Vector3()); if (isBlock(p) && Math.max(s.x, s.y, s.z) >= min && build) { blocks.push([p, s]); continue; } const d = round && asDrum(p); if (d && Math.max(d.r0, d.r1) >= minR) drums.push(d); else keep.push(p.geo); }
+    for (const p of ps) { const s = p.box.getSize(new THREE.Vector3()); if (isBlock(p) && Math.max(s.x, s.y, s.z) >= min && build) { blocks.push([p, s]); continue; } const d = round && (asDrum(p) || tiltedDrum(p)); if (d && Math.max(d.r0, d.r1) >= minR) drums.push(d); else keep.push(p.geo); }
     if (!blocks.length && !drums.length) return;
     // a drum's own frame has +x along its axis, toward its high end
-    for (const d of drums) k.at(d.c.x, d.c.y, d.c.z, [[0, 0, 0], [0, 0, Math.PI / 2], [0, -Math.PI / 2, 0]][d.axis], () => round(k, d.r0, d.r1, d.l, n++, d));
+    for (const d of drums) {
+      if (!d.dir) { k.at(d.c.x, d.c.y, d.c.z, [[0, 0, 0], [0, 0, Math.PI / 2], [0, -Math.PI / 2, 0]][d.axis], () => round(k, d.r0, d.r1, d.l, n++, d)); continue; }
+      const up = Math.abs(d.dir.y) < 0.95 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0), y = up.addScaledVector(d.dir, -up.dot(d.dir)).normalize();
+      k.stack.push(k.m.clone().multiply(new THREE.Matrix4().makeBasis(d.dir, y, d.dir.clone().cross(y)).setPosition(d.c)));
+      round(k, d.r0, d.r1, d.l, n++, d); k.stack.pop();
+    }
     for (const [p, s] of blocks) { const c = p.box.getCenter(new THREE.Vector3()); k.at(c.x, c.y, c.z, () => build(k, s.x, s.y, s.z, n++, p.box)); }
     if (keep.length) o.geometry = mergeFlat(keep); else drop.push(o);
   });

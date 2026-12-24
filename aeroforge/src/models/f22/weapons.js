@@ -11,6 +11,7 @@ import { mesh } from '../../engine/assembly.js';
 import { lathe, ogiveProfile } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
+import { kitGroup, bayStructure } from './fittings.js';
 import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
 
 const { X, lerp, M } = FR;
@@ -128,7 +129,7 @@ export function buildWeapons(ctx) {
       system: 'Weapons', material: 'Aluminium / composite bay liner and ceiling frames, acoustic treatment', mass: 230,
       explode: [0, -0.75, 0],
       desc: 'A bay about 3.9 m long and 1.9 m wide under the inlet ducts, split along the centre line, that holds six AIM-120 missiles or two 1,000 lb GBU-32 JDAMs plus two AIM-120s (the doors, with their big chevron aft edges, are about 4.3 m long). Carrying weapons inside keeps the outline clean; external stores would multiply the radar cross-section.',
-    }, [mesh(merge([liner, ...ends]), F.bay()), mesh(merge(ribs), F.alu())]);
+    }, [mesh(merge([liner, ...ends]), F.bay()), mesh(merge(ribs), F.alu()), kitGroup((k) => bayStructure(k, prof, s0, s1, X))]);
 
     // centre-line keel web between the two halves of the bay, with the door land along its lower edge
     const stK = ctx.sB.filter((s) => s >= s0 - 1e-6 && s <= s1 + 1e-6);
@@ -140,11 +141,15 @@ export function buildWeapons(ctx) {
     const top = new THREE.BoxGeometry(s1 - s0, 0.02, 0.07).translate(X((s0 + s1) / 2), FR.BAY_CEIL - 0.01, 0);
     // fore and aft ends tie into the bay end bulkheads
     const lugs = [s0 + 0.04, s1 - 0.04].map((s) => FR.boxS(s, (FR.BAY_CEIL - FR.bD(s)) / 2, 0, 0.08, FR.bD(s) + FR.BAY_CEIL - 0.04, 0.07));
+    // stiffeners on both faces of the web: posts at the frame pitch and a rail at mid-height
+    const posts = [];
+    for (let i = 0; i <= 26; i++) { const s = s0 + 0.12 + ((s1 - s0 - 0.24) * i) / 26, y0 = -FR.bD(s) + 0.03, y1 = FR.BAY_CEIL - 0.02; for (const q of [1, -1]) posts.push(new THREE.BoxGeometry(0.005, y1 - y0, 0.012).translate(X(s), (y0 + y1) / 2, q * (h + 0.006))); }
+    for (const q of [1, -1]) for (const f of [0.33, 0.66]) posts.push(new THREE.BoxGeometry(s1 - s0 - 0.2, 0.005, 0.01).translate(X((s0 + s1) / 2), lerp(-FR.bD((s0 + s1) / 2), FR.BAY_CEIL, f), q * (h + 0.005)));
     P('Main bay centre divider', {
       system: 'Structure', material: 'Machined titanium keel web with a composite door land', mass: 85,
       explode: [0, -1.25, 0],
       desc: 'A keel web on the centre line splits the main bay into two halves of three launchers each. With the bay edge longerons it carries fuselage bending around the largest cut-out in the airframe, and its lower edge is the land both inner door panels close against.',
-    }, [mesh(merge([web, top, ...lugs]), F.ti()), mesh(cap, F.composite())]);
+    }, [mesh(merge([web, top, ...lugs, ...posts]), F.ti()), mesh(cap, F.composite())]);
   }
 
   // ------------------------------------------------------------------ main bay bifold doors and their drives

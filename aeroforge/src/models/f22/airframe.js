@@ -8,6 +8,7 @@ import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
+import { sparPosts, ribEdges } from './fittings.js';
 import { merge, rectTube, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
 
 const { X, P3, lerp, DEG, smooth } = FR;
@@ -758,7 +759,7 @@ export function buildAirframe(ctx) {
     const ti = [], rtm = [], ribs = [], fits = [];
     for (const f of TI_F) {
       ti.push(sparWeb(spanSecs, f, f === 0.49 ? 0.018 : 0.024, 0.9, naca));
-      ti.push(sparCaps(spanSecs, f, 0.075, 0.012, 0.9));
+      ti.push(sparCaps(spanSecs, f, 0.075, 0.012, 0.9), ...sparPosts(spanSecs, f, { pitch: 0.16, d: 0.024, thick: 0.02, naca }));
     }
     for (const f of RTM_F) {
       // corrugated web: a sine wave in plan (≈ 0.16 m pitch, estimate) stiffens a thin composite web
@@ -772,7 +773,8 @@ export function buildAirframe(ctx) {
     }
     // (the root rib stops either side of the main-gear well, and a short rib just outboard of the main door's hinge
     // closes the well's outboard end between the 36 % and 49 % spars)
-    for (const z of [2.65, 3.25, 3.85, 4.45, 5.05, 5.55, ZK, 6.3, zEnd]) ribs.push(ribPlate(FR.wingSection(z), 0.1, 0.75, 0.012, 0.88, naca));
+    const CUT = [0.1, 0.23, 0.36, 0.49, 0.62, 0.75];                    // (fuel-transfer openings between the spars)
+    for (const z of [2.65, 3.25, 3.85, 4.45, 5.05, 5.55, ZK, 6.3, zEnd]) ribs.push(ribPlate(FR.wingSection(z), 0.1, 0.75, 0.012, 0.88, naca, CUT), ...ribEdges(FR.wingSection(z), 0.1, 0.75, { naca, posts: 5 }));
     for (const [c0, c1] of [[0.1, 0.355], [0.495, 0.75]]) ribs.push(ribPlate(FR.wingSection(zSOB), c0, c1, 0.02, 0.88, naca));
     ribs.push(ribPlate(FR.wingSection(FR.MAIN_WELL.hingeZ + 0.06), 0.36, 0.49, 0.012, 0.88, naca));
     // root fittings: a lug on each spar end, bolted to the bulkhead it lines up with
@@ -900,13 +902,16 @@ export function buildAirframe(ctx) {
     // torque box and spindle (rotates with the stabilator)
     const secs = [brk[0], brk[1], brk[2], 3.6, 4.3].map((z) => FR.stabSection(z));
     const g = [];
-    for (const f of [0.15, 0.42, 0.7]) g.push(sparWeb(secs, f, 0.016, 0.88, naca00));
-    for (const sec of secs) g.push(ribPlate(sec, 0.12, 0.75, 0.012, 0.86, naca00));
+    const SW = [0.15, 0.42, 0.7];
+    for (const f of SW) g.push(sparWeb(secs, f, 0.016, 0.88, naca00), sparCaps(secs, f, 0.05, 0.006, 0.88), ...sparPosts(secs, f, { pitch: 0.12, d: 0.014, thick: 0.014, scale: 0.86, naca: naca00 }));
+    for (const sec of secs) g.push(ribPlate(sec, 0.12, 0.75, 0.012, 0.86, naca00, [0.15, 0.42, 0.7]), ...ribEdges(sec, 0.12, 0.75, { naca: naca00, scale: 0.86, posts: 0 }));
+    // the spindle's bearing journals, retaining nut and crank splines inside the boom
+    for (const [z0, l, r] of [[0.52, 0.05, 0.078], [0.2, 0.05, 0.078], [0.62, 0.03, 0.07]]) g.push(new THREE.CylinderGeometry(r, r, l, 48).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ - z0));
     // the spindle: 12 cm across in its bearings inside the boom; from just inboard of the stabilator's root it carries
     // on across the root gap and into the torque box as a 5 cm tube, thinner than the stabilator is thick there, so
     // nothing shows through the skin
-    g.push(new THREE.CylinderGeometry(0.062, 0.062, 0.5, 16).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ - 0.37));
-    g.push(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 12).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ + 0.18));
+    g.push(new THREE.CylinderGeometry(0.062, 0.062, 0.5, 48).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ - 0.37));
+    g.push(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 32).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ + 0.18));
     const boxGeo = merge(g);
     const hb = hinge(mesh(side > 0 ? boxGeo : mirror(boxGeo), F.ti()), p0, p1, testTE, V(0, -1, 0));
     P(`Stabilator torque box & spindle (${R})`, {

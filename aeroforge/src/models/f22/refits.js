@@ -3,9 +3,11 @@
 // hardware (liquid-cooled card racks, plate-fin exchangers, contactor boxes, cast gearcases); fine layout is
 // representative.
 
+import { rotary } from './fittings.js';
 import { refit, rightSideOut, turned, bottle, bolt, screw } from '../../engine/kit.js';
 import * as THREE from 'three';
 import { F } from './materials.js';
+import { servo, reservoir, gasBottle } from './hardware.js';
 
 const HP = Math.PI / 2;
 /** Run fn with the unit's connector face turned toward dir and its size expressed in the turned frame. */
@@ -224,8 +226,12 @@ const ROUND = [
   [/^Generator/, generator],
   [/^Hydraulic pumps/, pump],
   [/^PAO pump/, (k, a, b, l, i) => (l > Math.max(a, b) * 1.4 ? pump : pad)(k, a, b, l, i)],
-  [/^(Hydraulic accumulators|Brake & emergency|Automatic backup)/, bottleUnit('anodised')],
-  [/^Hydraulic reservoir/, bottleUnit('machined')],
+  [/^(Hydraulic accumulators|Brake & emergency)/, bottleUnit('anodised')],
+  [/^Automatic backup/, gasBottle('oxygen')],
+  [/^Hydraulic reservoir/, reservoir],
+  [/^(?!Nose gear|Main gear|Canopy|Nozzle).*actuators?( \(|$)/, servo],
+  [/^M61A2 hydraulic/, pump],
+  [/^(Leading-edge flap drive|Main gear door actuator)/, rotary],
   [/^(Stored-energy|Engine-bay fire ext)/, bottleUnit('orange')],
   [/^(Air-cycle|Vapour-cycle)/, turboMachine],
   [/^Airframe-mounted accessory/, starter],
@@ -235,7 +241,7 @@ const ROUND = [
 
 /** [part-name pattern, recipe] — first match wins; null leaves a part's blocks alone. */
 const RECIPES = [
-  [/(bulkhead|frames|longerons|spars|ribs|boom)/, null],
+  [/(bulkhead|frames|longerons|spars|ribs|boom|torque box|centre divider)/, null],
   [/^(Radar bulkhead|Nose wheel|Main wheel|Main weapons bay|Head-up|AN\/ALR-94 EW|GPS antenna|TACAN|Formation|Taxi)/, null],
   [/^Common integrated processor/, cardRack],
   [/^Forward avionics racks/, null],
