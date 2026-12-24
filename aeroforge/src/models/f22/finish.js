@@ -113,9 +113,32 @@ export function raptorSkin({ fin = false, offset = 0 } = {}) {
 }
 
 // ------------------------------------------------------------------------------- painting
+const MASK = 4096;                                        // panel mask, 4.7 mm a cell
 /** Seam atlas under construction: metric drawing on a chart, stored as nearness bytes. */
 class Seams {
-  constructor(size) { this.n = size; this.k = size / SPAN; this.px = new Uint8Array(size * size * 2); }
+  constructor(size) { this.n = size; this.k = size / SPAN; this.px = new Uint8Array(size * size * 2); this.solid = new Uint8Array(MASK * MASK); }
+  /** Mark a chart triangle or convex polygon as a panel in its own right: seams and fastener rows drawn later stop at its edge. */
+  cover(chart, P) {
+    const k = MASK / SPAN, Q = P.map(([x, y]) => [x * k, (y + CHART[chart]) * k]), n = Q.length;
+    let A = 0; Q.forEach((p, i) => { const q = Q[(i + 1) % n]; A += p[0] * q[1] - q[0] * p[1]; }); if (Math.abs(A) < 1e-9) return;
+    const s = Math.sign(A), xs = Q.map((p) => p[0]), ys = Q.map((p) => p[1]);
+    for (let y = Math.max(0, Math.floor(Math.min(...ys) - 1)), ye = Math.min(MASK - 1, Math.ceil(Math.max(...ys) + 1)); y <= ye; y++) for (let x = Math.max(0, Math.floor(Math.min(...xs) - 1)), xe = Math.min(MASK - 1, Math.ceil(Math.max(...xs) + 1)); x <= xe; x++) {
+      let ok = true;
+      for (let i = 0; i < n && ok; i++) { const p = Q[i], q = Q[(i + 1) % n], dx = q[0] - p[0], dy = q[1] - p[1]; ok = s * (dx * (y + 0.5 - p[1]) - dy * (x + 0.5 - p[0])) > -0.35 * Math.hypot(dx, dy); }
+      if (ok) this.solid[y * MASK + x] = 1;
+    }
+  }
+  covered(chart, x, y) { const k = MASK / SPAN, i = Math.floor(x * k), j = Math.floor((y + CHART[chart]) * k); return i >= 0 && j >= 0 && i < MASK && j < MASK && this.solid[j * MASK + i] === 1; }
+  /** A seam that stops at the panels already covered. */
+  clip(chart, a, b) {
+    const N = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.008)), at = (i) => [lerp(a[0], b[0], i / N), lerp(a[1], b[1], i / N)];
+    let from = -1;
+    for (let i = 0; i <= N; i++) {
+      const p = at(i), out = !this.covered(chart, p[0], p[1]);
+      if (out && from < 0) from = i;
+      if (from >= 0 && (!out || i === N)) { const p0 = at(from), p1 = at(out ? i : Math.max(from, i - 1)); if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > 0.02 || N < 4) this.seg(chart, p0[0], p0[1], p1[0], p1[1]); from = -1; }
+    }
+  }
   row(chart) { return CHART[chart]; }
   /** A seam between two chart points (m). ch: 0 seam, 1 fastener (a point). */
   seg(chart, x0, y0, x1, y1, ch = 0) {
@@ -139,7 +162,9 @@ class Seams {
       }
     }
   }
-  line(chart, pts, closed = false) { for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; this.seg(chart, a[0], a[1], b[0], b[1]); } }
+  line(chart, pts, closed = false) { for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { this.clip(chart, pts[i], pts[(i + 1) % pts.length]); } }
+  /** A panel laid in the skin: its outline, and nothing drawn later crosses it. */
+  panel(chart, P) { this.line(chart, P, true); for (let i = 1; i + 1 < P.length; i++) this.cover(chart, [P[0], P[i], P[i + 1]]); }
   /** Fasteners along a polyline at `pitch`, set `inset` to its left. */
   dots(chart, pts, { pitch = 0.05, inset = 0, closed = false } = {}) {
     let carry = pitch / 2;
@@ -148,7 +173,7 @@ class Seams {
       if (L < 1e-6) continue;
       const nx = (-dy / L) * inset, ny = (dx / L) * inset;
       let t = carry;
-      for (; t < L; t += pitch) { const x = a[0] + (dx * t) / L + nx, y = a[1] + (dy * t) / L + ny; this.seg(chart, x, y, x, y, 1); }
+      for (; t < L; t += pitch) { const x = a[0] + (dx * t) / L + nx, y = a[1] + (dy * t) / L + ny; if (!this.covered(chart, x, y)) this.seg(chart, x, y, x, y, 1); }
       carry = t - L;
     }
   }
@@ -180,23 +205,24 @@ function paintSeams(S, meshes) {
   for (const m of meshes) edgesOf(m, S);
   // ------------------------------------------------ fuselage, from above
   const top = 'top', RS = FR.M(2.55);
+  // panels that sit across the general seams come first: the tracking bands and markings, then the skins' own joints
+  for (const [a, b, z0, z1] of [[7.4, 7.66, 0.34, 1.08], [9.08, 9.36, 0.36, 1.06]]) { const A = teeth(a, z0, z1, 0.105), B = teeth(b, z0, z1, 0.105); S.line(top, A); S.line(top, B); for (const z of [0, A.length - 1]) S.line(top, [A[z], B[z]]); for (let i = 0; i + 1 < A.length; i++) S.cover(top, [A[i], A[i + 1], B[i + 1], B[i]]); }
+  const patchC = [[8.86, 0], [8.86, 0.36], [9.4, 0.17], [9.4, 0]];
+  S.line(top, patchC); S.cover(top, patchC);
+  S.line(top, hexagon(11.86, 12.3, -0.17, 0.17).filter((p) => p[1] >= 0)); S.cover(top, [[11.86, 0], [12.01, 0.17], [12.15, 0.17], [12.3, 0]]);
+  S.panel(top, [[6.42, 1.3], [6.5, 1.2], [6.96, 1.36], [6.88, 1.46]]);
   S.line(top, teeth(RS, 0, FR.aW(RS) + 0.1, 0.13)); S.line('bot', teeth(RS, 0, FR.aW(RS) + 0.1, 0.13));
   S.line(top, teeth(5.98, 0, 0.62)); S.line(top, [[5.98, 0.62], [6.9, 0.66], [7.0, 0.74], [9.4, 0.78]]);
-  for (const [s, a, b] of [[7.4, 0.34, 1.08], [7.66, 0.34, 1.08], [9.08, 0.36, 1.06], [9.36, 0.36, 1.06]]) S.line(top, teeth(s, a, b, 0.105));
-  for (const [a, b, z0, z1] of [[7.4, 7.66, 0.34, 1.08], [9.08, 9.36, 0.36, 1.06]]) for (const z of [z0, z1]) S.line(top, [[a, z], [b, z]]);
   S.line(top, teeth(8.2, 0, 1.5, 0.25)); S.line(top, teeth(11.7, 0, 1.5, 0.25)); S.line(top, teeth(12.95, 0, 0.8)); S.line(top, teeth(14.95, 0.16, 1.18, 0.17));
   for (const z of [0.3, 1.18]) { const L = [[10.55, z], [11.6, z]]; S.line(top, L); S.dots(top, L, { inset: 0.02 }); }
-  S.line(top, hexagon(11.86, 12.3, -0.17, 0.17).filter((p) => p[1] >= 0)); S.line(top, [[12.3, 0], [12.3, 0.3], [14.0, 0.27], [14.0, 0]]); S.dots(top, [[12.3, 0.3], [14.0, 0.27]], { inset: 0.022 }); S.line(top, teeth(15.36, 0.17, 1.17, 0.2));
+  S.line(top, [[12.3, 0], [12.3, 0.3], [14.0, 0.27], [14.0, 0]]); S.dots(top, [[12.3, 0.3], [14.0, 0.27]], { inset: 0.022 }); S.line(top, teeth(15.36, 0.17, 1.17, 0.2));
   S.line(top, [[10.4, 1.36], [11.9, 1.42], [12.75, 1.42]]);
   // the wing-to-body joint: a long seam just outboard of the ducts, notched where the panels change, fastened both sides
   const root = [[7.72, 1.72], [7.95, 1.56], [9.95, 1.64], [10.06, 1.76], [12.28, 1.84], [12.4, 1.94], [14.3, 2.02], [15.35, 2.05]];
   S.line(top, root); S.dots(top, root, { inset: 0.024 }); S.dots(top, root, { inset: -0.024 });
-  for (const s of [8.55, 9.3, 10.8, 11.5, 13.2]) S.line(top, [[s, 1.62 + (s > 10 ? 0.16 : 0)], [s + 0.2, 1.62 + (s > 10 ? 0.16 : 0) + 0.22], [s + 0.2, 2.35]]);
-  const slot = [[6.42, 1.3], [6.5, 1.2], [6.96, 1.36], [6.88, 1.46]];
-  S.line(top, slot, true);
-  const patchC = [[8.86, 0], [8.86, 0.36], [9.4, 0.17]];
-  S.line(top, patchC);
   for (const [s, h] of [ [8.05, 0.11], [6.6, 0.09]]) S.line(top, [[s - h, 0], [s, h], [s + h, 0]]);
+  // fuel-tank access doors in the lower wing skin, one to a rib bay (hexagonal; count and size by eye)
+  for (const z of [3.55, 4.15, 4.75, 5.3]) for (const c of [0.3, 0.55]) { const s = wingS(z, c), H = hexagon(s - 0.24, s + 0.24, z - 0.14, z + 0.14); S.line('bot', H, true); S.dots('bot', inset(H, 0.022), { pitch: 0.042, closed: true }); for (let i = 1; i < 5; i++) S.cover('bot', [H[0], H[i], H[i + 1]]); }
   // ------------------------------------------------ wing, both faces
   for (const f of ['top', 'bot']) {
     S.line(f, spanLine(HF.lef, FR.SURF.lef[0], FR.SURF.lef[1]));
@@ -215,8 +241,6 @@ function paintSeams(S, meshes) {
     for (const z of [2.65, 3.25, 3.85, 4.45, 5.05, 5.55]) S.dots(f, [[wingS(z, 0.13), z], [wingS(z, z > 4.5 ? 0.72 : 0.79), z]], { pitch: 0.06 });
   }
   { const c = [wingS(5.35, 0.42), 5.35], r = 0.13; S.line(top, [[c[0] - r, c[1]], [c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r]], true); }
-  // fuel-tank access doors in the lower wing skin, one to a rib bay (hexagonal; count and size by eye)
-  for (const z of [3.55, 4.15, 4.75, 5.3]) for (const c of [0.3, 0.55]) { const s = wingS(z, c), H = hexagon(s - 0.24, s + 0.24, z - 0.14, z + 0.14); S.line('bot', H, true); S.dots('bot', inset(H, 0.022), { pitch: 0.042, closed: true }); }
   // ------------------------------------------------ tails
   for (const f of ['top', 'bot']) { const o = stabOutline(), b = inset(o, 0.34); S.line(f, b, true); S.dots(f, inset(o, 0.365), { closed: true, pitch: 0.055 }); S.line(f, [b[0], [b[0][0] + 1.0, b[0][1]]]); }
   const F = 'fin', T = FR.FIN;
@@ -244,20 +268,41 @@ function edgesOf(m, S) {
   if (m.material.userData.fin || m.userData.noSeams) return;
   const door = !!m.material.polygonOffset, id = new Map(), key = (i) => { const k = `${Math.round(B.getX(i) * 2500)},${Math.round(B.getY(i) * 2500)},${Math.round(B.getZ(i) * 2500)}`; let v = id.get(k); if (v === undefined) id.set(k, (v = id.size)); return v; };
   if (!door && g.attributes.chord) return;            // the wing's and tails' seams are drawn from their planform
-  const P = [], E = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
+  const P = [], E = new Map(), F = [], up = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
   for (let k = 0; k < n; k += 3) {
     const i = [at(k), at(k + 1), at(k + 2)], q = i.map(key);
     if (q[0] === q[1] || q[1] === q[2] || q[0] === q[2]) continue;
     a.fromBufferAttribute(B, i[0]); b.fromBufferAttribute(B, i[1]); c.fromBufferAttribute(B, i[2]);
     const N = u.subVectors(b, a).cross(v.subVectors(c, a)).normalize().clone();
     q.forEach((x, j) => { P[x] ||= [B.getX(i[j]), B.getY(i[j]), B.getZ(i[j])]; });
-    for (let j = 0; j < 3; j++) { const x = q[j], y = q[(j + 1) % 3], kk = x < y ? x * 1e6 + y : y * 1e6 + x; const e = E.get(kk); if (e) e.n.push(N); else E.set(kk, { x, y, n: [N] }); }
+    for (let j = 0; j < 3; j++) { const x = q[j], y = q[(j + 1) % 3], kk = x < y ? x * 1e6 + y : y * 1e6 + x; const e = E.get(kk); if (e) { e.n.push(N); e.f.push(F.length); } else E.set(kk, { x, y, n: [N], f: [F.length] }); }
+    up.push(F.length); F.push({ N, area: a.distanceTo(b) * 0.5 * c.distanceTo(a) * Math.sin(b.clone().sub(a).angleTo(c.clone().sub(a))), q });
   }
+  // A door is a thin slab: only the outline of its outer face is a seam. Faces are grouped across smooth edges; the edge
+  // walls (groups a few centimetres wide) and the inner face (which looks into the jet) draw nothing.
+  const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, skip = new Set();
+  if (door) {
+    for (const e of E.values()) if (e.n.length === 2 && e.n[0].dot(e.n[1]) > 0.75) up[root(e.f[0])] = root(e.f[1]);
+    const G = new Map();
+    F.forEach((f, i) => { const r = root(i); let o = G.get(r); if (!o) G.set(r, o = { area: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], n: new THREE.Vector3() }); o.area += f.area; o.n.addScaledVector(f.N, f.area); for (const k of f.q) for (let d = 0; d < 3; d++) { o.lo[d] = Math.min(o.lo[d], P[k][d]); o.hi[d] = Math.max(o.hi[d], P[k][d]); } });
+    for (const [r, o] of G) {
+      const s = FR.SN - (o.lo[0] + o.hi[0]) / 2, y = (o.lo[1] + o.hi[1]) / 2, z = Math.abs(o.lo[2] + o.hi[2]) / 2, long = Math.hypot(o.hi[0] - o.lo[0], o.hi[1] - o.lo[1], o.hi[2] - o.lo[2]);
+      const mid = z > 2.3 ? FR.wingY(z) : (FR.topAt(s, z) + FR.bottomAt(s, z)) / 2, flat = Math.abs(o.n.y) > Math.abs(o.n.z);
+      if (o.area / long < 0.045 || (flat && o.n.y * (y - mid) < 0)) skip.add(r);
+    }
+  }
+  if (door) F.forEach((f, i) => {
+    if (skip.has(root(i))) return;
+    const T = f.q.map((k) => P[k]), N = f.N, my = (T[0][1] + T[1][1] + T[2][1]) / 3, mz = T[0][2] + T[1][2] + T[2][2];
+    if (Math.abs(N.z) > Math.abs(N.y)) { if (N.z * mz > 0) S.cover('side', T.map((p) => [FR.SN - p[0], p[1] - SIDE_Y0])); }
+    else if (Math.abs(N.y) > 0.3 && (N.y > 0 ? my > -0.25 : my < 0.2)) S.cover(N.y > 0 ? 'top' : 'bot', T.map((p) => [FR.SN - p[0], Math.abs(p[2])]));
+  });
   for (const e of E.values()) {
     if (e.n.length > 1 && (!door || e.n[0].dot(e.n[1]) > 0.75)) continue;
     const p = P[e.x], q = P[e.y];
     if (!door && Math.abs(p[0] - q[0]) < 1e-4) continue;     // station joints between skins are drawn as saw-tooth lines
-    for (const N of e.n) {
+    for (let h = 0; h < e.n.length; h++) {
+      const N = e.n[h]; if (door && skip.has(root(e.f[h]))) continue;
       const my = (p[1] + q[1]) / 2, mz = (p[2] + q[2]) / 2;
       if (Math.abs(N.z) > Math.abs(N.y)) { if (N.z * mz > 0) S.seg('side', FR.SN - p[0], p[1] - SIDE_Y0, FR.SN - q[0], q[1] - SIDE_Y0); }
       else if (Math.abs(N.y) > 0.3 && (N.y > 0 ? my > -0.25 : my < 0.2)) S.seg(N.y > 0 ? 'top' : 'bot', FR.SN - p[0], Math.abs(p[2]), FR.SN - q[0], Math.abs(q[2]));
@@ -309,7 +354,7 @@ function paintTone(size) {
   poly(q, [[8.86, 0], [8.86, 0.36], [9.4, 0.17], [9.4, 0]]);            // guide marking ahead of the refuelling receptacle
   q.fillStyle = g(0.72); poly(q, [[12.3, 0], [12.3, 0.3], [14.0, 0.27], [14.0, 0]]);
   // the canopy frame's painted band
-  q.fillStyle = g(0.72); { const a = [], b = []; for (let s = FR.CANOPY_S0; s <= FR.CANOPY_S1 + 1e-6; s += 0.05) { a.push([s, FR.sillW(s) - 0.02]); b.push([s, FR.sillW(s) + 0.07]); } poly(q, [[FR.CANOPY_S0 - 0.09, 0], ...b, [FR.CANOPY_S1 + 0.09, 0], ...a.reverse()]); }
+  q.fillStyle = g(0.72); poly(q, FR.sillLoop(0.068).filter((p) => p[1] >= 0));
   q = metric(band, 'fin'); q.fillStyle = g(0.70); poly(q, [f(0, 0), f(0.13, 0), f(0.17, 0.9), f(0, 0.9)]); q.fillStyle = g(0.40); poly(q, [f(0, 0.9), f(0.72, 0.9), f(1, 0.86), f(1, 1.01), f(0, 1.01)]);
   q.fillStyle = g(0.66); poly(q, [f(0.9, 0.06), f(0.86, 0.66), f(1.02, 0.66), f(1.02, 0.06)]); poly(q, [f(0.665, 0.03), f(0.655, 0.9), f(0.72, 0.9), f(0.72, 0.03)]);
   const pat = mk(size), px = pat.getContext('2d'); px.fillStyle = '#808080'; px.fillRect(0, 0, size, size);

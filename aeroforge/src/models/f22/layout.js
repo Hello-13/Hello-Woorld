@@ -242,6 +242,17 @@ const SILL = [[2.55, 0.0], [2.65, 0.2], [2.8, 0.36], [3.0, 0.43], [3.3, 0.5], [3
 export const CANOPY_S0 = 2.55, CANOPY_S1 = 5.40;
 export const CANOPY_FRAME_S1 = 5.55;
 export const sillW = (s) => (s <= CANOPY_S0 || s >= CANOPY_S1 ? 0 : mono(SILL, s));
+/** The sill's outline in plan as one closed loop [s, z], moved `off` metres outward along its own normal. */
+export function sillLoop(off = 0, n = 90) {
+  const half = [], L = CANOPY_S1 - CANOPY_S0, at = (u) => { const s = CANOPY_S0 + L * (0.5 - 0.5 * Math.cos(Math.PI * u)); return [s, sillW(s)]; };
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, [s, z] = at(u);
+    if (i === 0 || i === n) { half.push([s + (i ? off : -off), 0]); continue; }
+    const a = at(u - 0.5 / n), b = at(u + 0.5 / n), ds = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(ds, dz);
+    half.push([s - (off * dz) / l, z + (off * ds) / l]);
+  }
+  return [...half, ...half.slice(1, -1).reverse().map(([s, z]) => [s, -z])];
+}
 // cockpit opening under the canopy: the skin carries on under the front of the canopy as the coaming over the
 // instrument panel; the forward pressure bulkhead sits at HOLE_S0, and behind the headrest the turtle deck rises
 // under the canopy's aft end
@@ -847,6 +858,8 @@ export function ringB(s) {
 export const BOOM = { zIn: 1.16, sEnd0: 17.35, sEnd1: 18.08, zEnd: 2.0 };
 /** Inner edge of the boom at station s (the 43° aft cut moves it outboard behind sEnd0). */
 export const boomInner = (s) => BOOM.zIn + Math.max(0, s - BOOM.sEnd0) * ((BOOM.zEnd - BOOM.zIn) / (BOOM.sEnd1 - BOOM.sEnd0));
+/** How far the boom's cut-off face leans out to its knife edge at mid-height. */
+export const boomLean = (s) => 0.15 * Math.min(1, Math.max(0, (s - BOOM.sEnd0 + 0.3) / 0.3)) * Math.min(1, Math.max(0, (BOOM.sEnd1 - 0.02 - s) / (BOOM.sEnd1 - 0.02 - BOOM.sEnd0)));
 export const STINGER = { half: 0.152, s1: 17.5 };
 
 // ------------------------------------------------------------------ caret inlet cowl

@@ -7,6 +7,7 @@ import { mesh } from '../../engine/assembly.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab } from './util.js';
+import { pilotMeshes } from './pilot.js';
 import { buildInterior } from './cockpitInterior.js';
 import { buildSeat, TILT as SEAT_TILT } from './seat.js';
 
@@ -144,20 +145,17 @@ export function buildCockpit(ctx) {
   }, can);
   {
     const g = [];
+    const on = (o, dy = 0) => FR.sillLoop(o).map(([s, z]) => new THREE.Vector3(X(s), FR.upperA(s, Math.abs(z)) + dy, z));
+    g.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(on(0.004, -0.001), true), 400, 0.006, 8, true));      // black weather seal between the glass and the frame
     for (const side of [1, -1]) {
-      const pts = [];
-      for (let s = FR.CANOPY_S0 + 0.06; s <= FR.CANOPY_S1 - 0.04; s += 0.12) pts.push([s, FR.upperA(s, FR.sillW(s)) - 0.005, side * (FR.sillW(s) + 0.012)]);
-      g.push(FR.pipe(pts, 0.007, 6, 60));            // black weather seal between the glass and the frame
       // inflatable seal along the inside of the sill
       const seal = [];
       for (let s = FR.HOLE_S0 + 0.05; s <= FR.HOLE_S1 - 0.05; s += 0.15) seal.push([s, FR.upperA(s, FR.sillW(s)) - 0.03, side * (FR.sillW(s) - 0.03)]);
       g.push(FR.pipe(seal, 0.012, 5, 40));
     }
-    // the frame itself: a flat painted band about 7 cm wide round the transparency, flush with the skin
-    const band = [1, -1].map((side) => slab([...Array(61).keys()].map((i) => {
-      const s = FR.CANOPY_S0 - 0.02 + (FR.CANOPY_S1 - FR.CANOPY_S0 + 0.04) * (0.5 - 0.5 * Math.cos((Math.PI * i) / 60)), w = FR.sillW(s);
-      return [0, 0.35, 0.7, 1].map((u) => { const z = w - 0.004 + 0.072 * u; return [X(s), FR.upperA(s, z) + 0.004 * (1 - 0.6 * u), side * z]; });
-    }), () => [0, -0.014, 0], new THREE.Vector3(0, 1, 0)));
+    // the frame itself: a flat painted band 6 cm wide round the transparency, flush with the skin
+    const rows = [0.006, 0.026, 0.046, 0.066].map((o, i) => on(o, 0.0035 - 0.001 * i));
+    const band = [slab([...rows[0].keys(), 0].map((i) => rows.map((r) => r[i].toArray())), () => [0, -0.03, 0], new THREE.Vector3(0, 1, 0))];
     P('Canopy sill frame & seals', {
       system: 'Crew systems', material: 'Titanium sill frame, inflatable pressure seal', mass: 45,
       explode: [0, 3.4, 0],
@@ -185,7 +183,7 @@ export function buildCockpit(ctx) {
   {
     const S = SEAT_S;
     const v = [box(S + 0.12, 0.25, -0.31, 0.15, 0.1, 0.08)];
-    const h = [FR.pipe([[S + 0.06, 0.26, -0.3], [S + 0.02, 0.45, -0.26], [S - 0.05, 0.7, -0.17], [S - 0.14, 0.88, -0.05]], 0.012, 6, 20)];   // to the mask
+    const h = [FR.pipe([[S + 0.06, 0.26, -0.3], [S - 0.03, 0.31, -0.275], [S - 0.1, 0.44, -0.195], [S - 0.076, 0.6, -0.122]], 0.0125, 14, 40)];   // to the mask hose's connector on the harness (pilot.js)
     h.push(FR.pipe([[S + 0.06, 0.22, -0.3], [S - 0.05, 0.2, -0.22], [S - 0.08, 0.26, -0.14]], 0.014, 6, 10));                             // anti-g / vest
     h.push(FR.pipe([[6.48, 0.1, -0.42], [6.2, 0.2, -0.4], [5.95, 0.25, -0.35], [5.89, 0.25, -0.32]], 0.01, 6, 12));                        // OBOGS → BRAG
     P('BRAG valve & oxygen hoses', {
@@ -226,22 +224,11 @@ export function buildCockpit(ctx) {
 
   // ------------------------------------------------------------------ pilot
   {
-    const S = SEAT_S, s = [], hm = [];
-    s.push(new THREE.CapsuleGeometry(0.17, 0.42, 12, 40).rotateZ(0.32).translate(X(S + 0.04), 0.5, 0));  // torso
-    for (const side of [1, -1]) {
-      // hip → knee → heel ≈ 0.45 + 0.45 m, heel on the floor near the pedals
-      s.push(FR.pipe([[S - 0.02, 0.22, side * 0.12], [S - 0.25, 0.3, side * 0.13], [S - 0.48, 0.34, side * 0.15], [S - 0.68, 0.18, side * 0.165], [S - 0.84, 0.04, side * 0.17]], 0.065, 24, 32));  // legs
-      s.push(FR.pipe([[S + 0.07, 0.72, side * 0.2], [S - 0.13, 0.45, side * 0.27], [S - 0.42, 0.4, side * 0.37]], 0.045, 20, 24));    // arms to stick / throttles
-    }
-    // (tessellated for a 4K close-up through the canopy: the helmet's outline stays within 0.2 mm of a true sphere)
-    hm.push(new THREE.SphereGeometry(0.15, 64, 40).translate(X(S - 0.02), 0.99, 0));
-    const visor = new THREE.SphereGeometry(0.152, 28, 14, -Math.PI / 2 - 0.9, 1.8, Math.PI * 0.32, Math.PI * 0.3).rotateY(Math.PI).translate(X(S - 0.02), 0.99, 0);
-    const mask = new THREE.CylinderGeometry(0.045, 0.06, 0.1, 40).rotateZ(Math.PI / 2).translate(X(S - 0.16), 0.92, 0);
     P('Pilot', {
       system: 'Crew systems', material: 'Pressure-breathing / anti-g ensemble, helmet', mass: 100,
       explode: [0, 2.6, 0],
       desc: 'One pilot flies the whole mission, eyes about 0.6 m behind the HUD. An anti-g suit and pressure breathing help hold consciousness at the airframe\'s +9 g limit; oxygen comes from the on-board oxygen generating system.',
-    }, [mesh(merge(s), F.suit()), mesh(merge(hm), F.helmet()), mesh(visor, F.visor()), mesh(mask, F.black())]);
+    }, pilotMeshes(SEAT_S));
   }
 
   void EYE;

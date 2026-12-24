@@ -485,7 +485,7 @@ export function buildSystems(ctx) {
     // (round the outboard side of the refuelling receptacle's well, between the inert-gas line and fly-by-wire channel C)
     v.push(FR.pipe([sv(7.0, -0.1), sv(8.4, -0.1), sv(9.2, -0.1), sv(FR.AR.s0 - 0.12, -0.255), sv(FR.AR.s1 + 0.1, -0.255), sv(10.65, -0.12), sv(11.3, -0.12), sv(12.1, -0.16), [12.35, FR.topAt(12.35, 0.9) - 0.04, -0.9], [FT.a1[0] + 0.35, FR.topAt(FT.a1[0] + 0.35, 1.45) - 0.06, -1.45], [13.5, FR.topAt(13.5, 1.9) - 0.035, -1.95], [13.98, FR.wingY(2.3), -2.3], [13.98, FR.wingY(3.2), -3.2], [xv, FR.wingY(3.5) - 0.02, -3.5], [xv, yv + 0.02, -3.5]], 0.02, 6, 60));
     v.push(FR.cylX(xv, yv, -3.5, 0.08, 0.025, 0.02, 10));
-    const d = [FR.pipe([[FT.a1[0] + 0.12, -0.15, -1.25], [12.7, -0.2, -1.2], [13.2, FR.topAt(13.2, 0.25) - 0.06, -0.06], [14.6, FR.topAt(14.6, 0.06) - 0.07, -0.06], [15.6, 0.15, -0.05], [16.6, 0.0, 0.0], [17.3, -0.06, 0.0], [17.42, -0.07, 0.0]], 0.025, 6, 40), FR.cylX(17.46, -0.07, 0, 0.1, 0.03, 0.025, 10)];
+    const d = [FR.pipe([[FT.a1[0] + 0.12, -0.15, -1.25], [12.7, -0.2, -1.2], [13.2, FR.topAt(13.2, 0.25) - 0.06, -0.06], [14.6, FR.topAt(14.6, 0.06) - 0.07, -0.06], [15.6, 0.15, -0.05], [16.6, 0.0, 0.0], [17.0, -0.055, 0.0], [17.2, -0.085, 0.0]], 0.025, 6, 40), FR.cylX(17.37, -0.108, 0, 0.34, 0.013, 0.015, 20)];
     P('Fuel vent & dump system', {
       system: 'Fuel', material: 'Titanium vent lines, vent outlet under the left wing, dump line to the stinger', mass: 18,
       explode: [-1.0, -0.2, 0],

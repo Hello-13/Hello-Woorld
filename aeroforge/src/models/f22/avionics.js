@@ -267,7 +267,7 @@ export function buildAvionics(ctx) {
       const mtx = new THREE.Matrix4().makeRotationX(-Math.PI / 2 + T.cant * side).setPosition(X(T.rootS), T.rootY, side * T.rootZ);
       form.push(strip.applyMatrix4(mtx));
     }
-    { const sT = FR.BOOM.sEnd0 + (1.52 - FR.BOOM.zIn) / ((FR.BOOM.zEnd - FR.BOOM.zIn) / (FR.BOOM.sEnd1 - FR.BOOM.sEnd0)) - 0.03; white.push(new THREE.SphereGeometry(0.035, 10, 8).translate(X(sT), (FR.upperB(sT, 1.52) - FR.bD(sT)) / 2, -1.52)); }
+    { const sT = FR.BOOM.sEnd0 + (1.52 - FR.BOOM.zIn) / ((FR.BOOM.zEnd - FR.BOOM.zIn) / (FR.BOOM.sEnd1 - FR.BOOM.sEnd0)) - 0.03; white.push(new THREE.SphereGeometry(0.035, 24, 16).translate(X(sT), (FR.upperB(sT, 1.52) - FR.bD(sT)) / 2, -(1.52 - FR.boomLean(sT) + 0.012))); }
     // steady, modest intensities: these are small lamps, not light sources for the scene
     const lamp = (c, e, k) => new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: k, roughness: 0.4 });
     const navG = mesh(merge(green), lamp(0x002200, 0x2bff6a, 2.2), { cast: false });

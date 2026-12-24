@@ -297,7 +297,13 @@ export function buildInterior(ctx) {
       k.bolts('steel', [[X(4.93), 0.668, s * 0.109], [X(4.95), 0.668, s * 0.109]], 0.003, s > 0 ? 'z' : '-z');
     }
     k.box('black', 0.05, 0.03, 0.04, [X(4.78), 0.67, 0.075], null, 0.004); k.drum('lens', 0.01, 0.012, [X(4.752), 0.67, 0.075]);
-  }), (() => { const m = new THREE.Mesh(chamferBox(0.008, 0.2, 0.2, 0.002).rotateZ(0.5).translate(X(4.98), 0.78, 0), F.hud()); m.castShadow = false; return m; })()]);
+  }), ...(() => {
+    // the combiner is clear glass with a faint green coating; the symbols show only from the pilot's side
+    const m = new THREE.Mesh(chamferBox(0.008, 0.2, 0.2, 0.002).rotateZ(0.5).translate(X(4.98), 0.78, 0), F.hud());
+    const sym = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17).rotateY(-HALF_PI).translate(-0.0055, 0, 0).rotateZ(0.5).translate(X(4.98), 0.78, 0), F.hudSymbols());
+    m.castShadow = sym.castShadow = false; m.renderOrder = 1; sym.renderOrder = 1.5;
+    return [m, sym];
+  })()]);
 }
 
 /** Loft a hand grip through elliptical sections [[y, rx, rz], …], raked forward by `rake`. */

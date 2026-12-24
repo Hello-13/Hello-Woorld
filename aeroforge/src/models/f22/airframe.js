@@ -403,11 +403,14 @@ export function buildAirframe(ctx) {
     for (let k = 1; k <= 8; k++) { const y = lerp(0, yEnd, k / 8); half.push([FR.wallZ(s, y), y]); }
     for (let k = 1; k <= 4; k++) half.push(wb > zTop ? [lerp(wb, zTop, k / 4), -D] : [zTop, yEnd]);
     const yBot = half[half.length - 1][1], yTop = half[0][1];
-    for (let k = 1; k < 5; k++) half.push([zTop, lerp(yBot, yTop, k / 5)]);
+    // the cut-off face is a wedge, not a slab: its upper and lower halves lean out to a knife edge at mid-height
+    // (flat facets: the lean grows straight along the boom, so each half stays one plane)
+    half.push([zTop - FR.boomLean(s), lerp(yBot, yTop, 0.5)]);
     return half.map(([z, y]) => [X(s), y, side * z]);
   };
   const sBoom = [];
-  for (let s = FR.S_BE; s < FR.BOOM.sEnd1 - 0.02; s += 0.15) sBoom.push(s);
+  // (stations fall on the wedge's own corners, so no triangle straddles one)
+  for (const [a, b] of [[FR.S_BE, FR.BOOM.sEnd0 - 0.3], [FR.BOOM.sEnd0 - 0.3, FR.BOOM.sEnd0], [FR.BOOM.sEnd0, FR.BOOM.sEnd1 - 0.02]]) { const n = Math.ceil((b - a) / 0.15); for (let i = 0; i < n; i++) sBoom.push(lerp(a, b, i / n)); }
   sBoom.push(FR.BOOM.sEnd1 - 0.02);
   const booms = [];
   for (const side of [1, -1]) {

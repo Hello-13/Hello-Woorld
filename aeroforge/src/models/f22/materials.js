@@ -9,18 +9,24 @@ const cache = new Map();
 const once = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
 const std = (k, p) => once(k, () => new THREE.MeshStandardMaterial(p));
 
+/** Cap the mirror image of the studio's lamps on a polished shell, so it stays a glint and doesn't flood the frame with bloom. */
+function glint(m, max) {
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight /= 1.0 + outgoingLight / ${max.toFixed(2)};\n#include <opaque_fragment>`); };
+  m.customProgramCacheKey = () => `glint${max}`;
+  return m;
+}
 /** Perforated hot-section panel, 0.5 m tile. */
 function hotPanel(key, base, light, dark, slant) {
   const tex = decalTexture(`f22.hot.${key}`, 1024, 1024, (c, w, h) => {
     c.fillStyle = base; c.fillRect(0, 0, w, h);
     // streaks along the gas flow (x), soft and tileable
-    for (let i = 0; i < 26; i++) { const y = ((i * 0.618) % 1) * h, t = h * (0.012 + 0.03 * ((i * 0.37) % 1)); c.globalAlpha = 0.16; c.fillStyle = i % 2 ? light : dark; c.fillRect(0, y - t / 2, w, t); }
-    c.globalAlpha = 1; c.fillStyle = '#1d1815';
+    for (let i = 0; i < 26; i++) { const y = ((i * 0.618) % 1) * h, t = h * (0.012 + 0.03 * ((i * 0.37) % 1)); c.globalAlpha = 0.05; c.fillStyle = i % 2 ? light : dark; c.fillRect(0, y - t / 2, w, t); }
+    c.globalAlpha = 1; c.fillStyle = 'rgba(34,29,26,0.75)';
     const n = 40, p = w / n;                                     // 12.5 mm pitch, 3 mm holes
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = (i + (slant ? (j % 8) / 8 : (j % 2) / 2)) * p, y = (j + 0.5) * p; for (const o of [0, -w]) { c.beginPath(); c.arc(x + o, y, p * 0.12, 0, Math.PI * 2); c.fill(); } }
   });
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(2, 2); tex.anisotropy = 16;
-  return new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.6, roughness: 0.62, metalness: 0.45, side: THREE.DoubleSide });
+  return new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.6, roughness: 0.66, metalness: 0.35, side: THREE.DoubleSide });
 }
 
 export const F = {
@@ -32,19 +38,19 @@ export const F = {
    * One-piece canopy: polycarbonate with a gold-tinted indium-tin-oxide film. Roughness is held
    * above ~0.1 on both lobes so the large curved bubble carries broad, steady highlights.
    */
-  canopy: () => once('f22.canopy', () => new THREE.MeshPhysicalMaterial({
+  canopy: () => once('f22.canopy', () => glint(new THREE.MeshPhysicalMaterial({
     // seen through, the film dims the cockpit to a warm smoke; by reflection it is a weak gold mirror that turns to
     // plain glass at the edges. The reflection is added at full strength over the dimmed view (not scaled by opacity).
-    color: 0x6b4c1c, metalness: 1, roughness: 0.07, clearcoat: 0.55, clearcoatRoughness: 0.05,
-    transparent: true, opacity: 0.42, envMapIntensity: 1.15, side: THREE.FrontSide, depthWrite: false,
+    color: 0x6e4f1f, metalness: 1, roughness: 0.085, clearcoat: 0.3, clearcoatRoughness: 0.05,
+    transparent: true, opacity: 0.5, envMapIntensity: 1.15, side: THREE.FrontSide, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-  })),
+  }), 1.1)),
   // flush apertures: radio-transparent covers left in their own tan finish, as they show in photographs
   aperture: () => std('f22.aperture', { color: 0x8d8272, roughness: 0.6, metalness: 0.05 }),
   /** Nozzle flap inner faces: heat-stained ceramic-coated panels with slanting rows of cooling holes (metric UVs). */
-  nozzleHot: () => once('f22.nozzleHot', () => hotPanel('hot', '#6a5c4e', '#8c7861', '#4a3f36', 25)),
+  nozzleHot: () => once('f22.nozzleHot', () => hotPanel('hot', '#6d655d', '#80766a', '#514a44', 25)),
   /** Nozzle side walls: paler panels with close, level rows of cooling holes. */
-  nozzleWall: () => once('f22.nozzleWall', () => hotPanel('wall', '#93897c', '#a39a8c', '#77695a', 0)),
+  nozzleWall: () => once('f22.nozzleWall', () => hotPanel('wall', '#8f8a82', '#9c968d', '#77716a', 0)),
 
   canopyFrame: () => std('f22.canopyFrame', { color: 0x3c4147, roughness: 0.55, metalness: 0.35 }),
   duct: () => std('f22.duct', { color: 0x3a3f45, roughness: 0.8, metalness: 0.15, side: THREE.DoubleSide }),
@@ -88,6 +94,7 @@ export const F = {
   webbing: () => std('f22.webbing', { color: 0x6a6f5a, roughness: 0.95, metalness: 0 }),
   leather: () => std('f22.leather', { color: 0x23262a, roughness: 0.85, metalness: 0 }),
   boxLight: () => std('f22.boxLight', { color: 0x6c737a, roughness: 0.5, metalness: 0.45 }),
+  rubber: () => std('f22.rubber', { color: 0x4b5049, roughness: 0.75, metalness: 0 }),
   black: () => std('f22.black', { color: 0x0f1113, roughness: 0.7, metalness: 0.2 }),
   hot: () => std('f22.hot', { color: 0x5a4f4a, roughness: 0.45, metalness: 0.9 }),
   inconel: () => M.inconel(),
@@ -100,13 +107,27 @@ export const F = {
   tile: () => std('f22.tile', { color: 0xc9a65a, roughness: 0.35, metalness: 0.9 }),
   seat: () => std('f22.seat', { color: 0x2a2d30, roughness: 0.7, metalness: 0.15 }),
   cushion: () => std('f22.cushion', { color: 0x3c4a3a, roughness: 0.9, metalness: 0 }),
-  suit: () => std('f22.suit', { color: 0x5c6650, roughness: 0.9, metalness: 0 }),
-  helmet: () => std('f22.helmet', { color: 0x4a5048, roughness: 0.45, metalness: 0.1 }),
-  visor: () => std('f22.visor', { color: 0x2a2416, roughness: 0.2, metalness: 0.7 }),
+  vest: () => std('f22.vest', { color: 0x3f4638, roughness: 0.88, metalness: 0 }),
+  glove: () => std('f22.glove', { color: 0x4d5445, roughness: 0.8, metalness: 0 }),
+  boot: () => std('f22.boot', { color: 0x1d1c1a, roughness: 0.55, metalness: 0 }),
+  suit: () => std('f22.suit', { color: 0x59614e, roughness: 0.9, metalness: 0 }),
+  helmet: () => std('f22.helmet', { color: 0x7d8385, roughness: 0.5, metalness: 0.02 }),
+  visor: () => std('f22.visor', { color: 0x0c0d0f, roughness: 0.08, metalness: 0.35 }),
   panel: () => std('f22.panel', { color: 0x1c1f22, roughness: 0.75, metalness: 0.1 }),
   display: () => std('f22.display', { color: 0x061008, emissive: 0x2a8a50, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0 }),
   displayAmber: () => std('f22.displayAmber', { color: 0x100a02, emissive: 0xd08a2a, emissiveIntensity: 0.7, roughness: 0.3, metalness: 0 }),
-  hud: () => std('f22.hud', { color: 0x102018, emissive: 0x40ff80, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.45 }),
+  hud: () => std('f22.hud', { color: 0x8fc7a4, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false }),
+  /** HUD symbology (representative): waterline, pitch ladder, flight-path marker, airspeed and altitude scales, heading. */
+  hudSymbols: () => once('f22.hudSymbols', () => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0x6dff9c, map: decalTexture('f22.hudSymbols', 512, 512, (c, w, h) => {
+    c.strokeStyle = c.fillStyle = '#ffffff'; c.lineWidth = 2.6; c.font = '600 19px monospace'; c.textBaseline = 'middle';
+    const L = (...p) => { c.beginPath(); p.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); };
+    c.beginPath(); c.arc(256, 268, 9, 0, 7); c.stroke(); L([265, 268], [284, 268]); L([247, 268], [228, 268]); L([256, 259], [256, 246]);
+    L([226, 196], [240, 196], [248, 208], [256, 196], [264, 208], [272, 196], [286, 196]);
+    for (const [p, y] of [[10, 130], [5, 200], [0, 270], [-5, 340]]) { const g = p ? 34 : 44, e = p ? 92 : 150; c.setLineDash(p < 0 ? [8, 6] : []); L([256 - g, y], [256 - e, y]); L([256 + g, y], [256 + e, y]); c.setLineDash([]); if (p) { const t = p > 0 ? 9 : -9; L([256 - e, y], [256 - e, y + t]); L([256 + e, y], [256 + e, y + t]); c.textAlign = 'left'; c.fillText(Math.abs(p), 256 + e + 6, y); } }
+    for (let i = 0; i < 9; i++) { const y = 170 + i * 25, l = i % 2 ? 7 : 13; L([84, y], [84 - l, y]); L([428, y], [428 + l, y]); }
+    c.strokeRect(20, 256, 56, 28); c.strokeRect(436, 256, 68, 28); c.textAlign = 'center'; c.fillText('420', 48, 271); c.fillText('25000', 470, 271);
+    for (let i = 0; i < 9; i++) L([156 + i * 25, 440], [156 + i * 25, i % 2 ? 447 : 453]); L([256, 456], [248, 468], [264, 468], [256, 456]); c.fillText('09', 206, 428); c.fillText('10', 256, 428); c.fillText('11', 306, 428);
+  }) })),
   missile: () => M.missile(),
   seeker: () => M.seeker(),
   missileBand: () => std('f22.missileBand', { color: 0xb08a2e, roughness: 0.5, metalness: 0.2 }),
