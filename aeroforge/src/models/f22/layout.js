@@ -973,7 +973,8 @@ function lipEdge() {
 /** How far back (in tau) the cowl takes to flare from the leading edge to its outer lines, and the flare's roundness. */
 const FLARE = {
   top: (f) => [lerp(0.1, 0.07, f), 1.2], outer: (f) => [lerp(0.07, 0.6, smooth(0, 0.35, f)), 1.12],
-  bottom: (f) => [lerp(0.6, 0.36, f), 1.12 + 1.1 * smooth(0, 0.3, f)], inner: (f) => [lerp(0.36, 0.1, smooth(0, 0.3, f)), lerp(2.22, 1.2, smooth(0, 0.3, f))],
+  // (the splitter's fuselage side eases outboard slowly, so the wall between it and the duct keeps its thickness)
+  bottom: () => [0.6, 1.12], inner: (f) => [lerp(0.6, 0.1, smooth(0.45, 0.95, f)), 1.12],
 };
 /** Closed cowl ring (right side) at fraction tau: the leading edge at 0, flaring out to the cowl's outer lines behind it.
  *  Corners are duplicated so the cowl's long edges stay sharp. */
@@ -1050,7 +1051,7 @@ export const DUCT = [
 const LIP_R = 0.012;
 let ductCache = null;
 /** Fractions of the way from the raked lip to the first S-duct ring at which the transition rings lie. */
-const DUCT_TF = [0.15, 0.3, 0.45, 0.6, 0.75, 0.88];
+const DUCT_TF = [0.02, 0.045, 0.08, 0.15, 0.3, 0.45, 0.6, 0.75, 0.88];
 /**
  * Duct liner rings (right side) as [x, y, z] points: the lip ring shrunk by the lip thickness (raked, so its stations
  * vary round the ring), transition rings that carry each lip point smoothly into the first S-duct ring (a cubic in
@@ -1107,6 +1108,16 @@ export function ductRings() {
     return [X(sj + f * dS), at(1), at(2)];
   }));
   const rings = [inner, ...trans, ...sduct];
+  // the splitter wall has a thickness: just behind the lip the cowl's fuselage side runs outboard with the forebody, and
+  // the liner keeps 1.8 cm clear of it (each point against the same column of the cowl, at its own station)
+  const cw = COWL_TAUS.filter((t) => t < 0.5).map(cowlRing), nIn = n - lipEdge().inner.length;
+  for (const ring of rings.slice(1)) ring.forEach((p, j) => {
+    if (j < nIn - 4) return;
+    let i = 1; while (i < cw.length - 1 && cw[i][j][0] > p[0]) i++;
+    const a = cw[i - 1][j], b = cw[i][j]; if (p[0] < b[0] || p[0] > a[0]) return;
+    const d = lerp(b[2], a[2], (p[0] - b[0]) / (a[0] - b[0])) + 0.018 - p[2];
+    p[2] += (smooth(-0.03, -0.18, p[1]) * (d + Math.hypot(d, 0.006))) / 2;               // (the top corner has room already)
+  });
   ductCache = { lip, band, inner, rings, st: [null, ...DUCT_TF.map(() => null), ...st], nTrans: DUCT_TF.length };
   return ductCache;
 }

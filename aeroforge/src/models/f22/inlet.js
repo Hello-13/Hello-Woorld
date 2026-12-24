@@ -9,6 +9,15 @@ const V_SUB = 3, U_SUB = 2;                       // grid lines added between ri
 const SHARE = [0.27, 0.25, 0.23, 0.25];           // of the map's width: top, outer, bottom, inner wall
 const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3);
 const crP = (a, b, c, d, t) => [0, 1, 2].map((k) => cr(a[k], b[k], c[k], d[k], t));
+/** The same with centripetal spacing: points bunched at a corner beside long spans must not make the curve double back. */
+const crC = (a, b, c, d, t) => {
+  const w = (p, q) => Math.sqrt(Math.hypot(...[0, 1, 2].map((k) => p[k] - q[k]))), h1 = w(b, c), h0 = w(a, b), h2 = w(c, d), e = 1e-4;
+  if (h1 < e) return b.map((v, k) => v + (c[k] - v) * t);
+  return [0, 1, 2].map((k) => {
+    const v = c[k] - b[k], m1 = h0 < e ? v : h1 * ((b[k] - a[k]) / h0 - (c[k] - a[k]) / (h0 + h1)) + v, m2 = h2 < e ? v : v + h1 * ((d[k] - c[k]) / h2 - (d[k] - b[k]) / (h1 + h2));
+    return b[k] + t * (m1 + t * (3 * v - 2 * m1 - m2 + t * (m1 + m2 - 2 * v)));
+  });
+};
 const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 let gridCache = null;
@@ -22,7 +31,7 @@ function liner() {
   const rows = [], R = D.rings;
   for (let i = 0; i < R.length; i++) for (let q = 0; q < (i === R.length - 1 ? 1 : V_SUB); q++) {
     const t = q / V_SUB, a = R[Math.max(0, i - 1)], b = R[i], c = R[Math.min(R.length - 1, i + 1)], d = R[Math.min(R.length - 1, i + 2)];
-    rows.push({ base: t === 0 ? b : b.map((p, j) => crP(a[j], p, c[j], d[j], t)), ring: i + t });
+    rows.push({ base: t === 0 ? b : b.map((p, j) => crC(a[j], p, c[j], d[j], t)), ring: i + t });
   }
   const walls = SHARE.length, cols = [];
   for (const row of rows) {
@@ -32,7 +41,7 @@ function liner() {
       const wrap = (j) => P[(j + n) % n];
       for (let j = 0; j < m; j++) {
         pts.push(P[j0 + j]);
-        if (j < m - 1) for (let q = 1; q < U_SUB; q++) pts.push(crP(j ? P[j0 + j - 1] : wrap(j0 - 2), P[j0 + j], P[j0 + j + 1], j < m - 2 ? P[j0 + j + 2] : wrap(j0 + m + 1), q / U_SUB));
+        if (j < m - 1) for (let q = 1; q < U_SUB; q++) pts.push(crC(j ? P[j0 + j - 1] : wrap(j0 - 2), P[j0 + j], P[j0 + j + 1], j < m - 2 ? P[j0 + j + 2] : wrap(j0 + m + 1), q / U_SUB));
       }
       let L = 0; const at = pts.map((p, i) => (L += i ? Math.hypot(...[0, 1, 2].map((k) => p[k] - pts[i - 1][k])) : 0));
       pts.forEach((p, i) => { line.push(p); us.push(u0 + (SHARE[w] * at[i]) / L); });

@@ -803,6 +803,29 @@ test('nothing sticks out past the published span, length and height', { skip: !t
   close(d.x, 18.92, 0.03, 'length m'); close(d.z, 13.56, 0.01, 'span m'); close(d.y, 5.08, 0.03, 'height m');
 });
 
+test('the duct wall never doubles back on itself', { skip: !three && 'three.js is not installed' }, async () => {
+  const { ductLiner } = await import('../src/models/f22/inlet.js'), g = ductLiner(1, 0), P = g.attributes.position, I = g.index;
+  const q = (i) => [P.getX(i), P.getY(i), P.getZ(i)], sub = (a, b) => a.map((c, k) => c - b[k]);
+  // neighbours round the duct turn through a corner's angle at most: a folded sheet turns through 180°
+  let last = null, folds = 0, seen = 0;
+  for (let t = 0; t < I.count; t += 6) {
+    const [a, b, c] = [0, 1, 2].map((k) => q(I.getX(t + k))), e = sub(b, a), f = sub(c, a), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], A = Math.hypot(...n);
+    const row = last && I.getX(t) === last.b; if (!row) last = null;
+    if (A < 1e-8) { if (last) last.b = I.getX(t + 1); continue; }
+    const u = n.map((x) => x / A); seen++;
+    if (last && u[0] * last.u[0] + u[1] * last.u[1] + u[2] * last.u[2] < -0.45) folds++;
+    last = { u, b: I.getX(t + 1) };
+  }
+  assert.ok(seen > 4000); assert.equal(folds, 0, `${folds} folds`);
+});
+
+test('the inlet cowl stays outside the air passage', () => {
+  for (const t of L.COWL_TAUS) for (const p of L.cowlRing(t)) {
+    const d = L.ductDepth(L.SN - p[0], p[1], p[2]);
+    assert.ok(d < 0.001, `cowl ${(d * 1000).toFixed(1)} mm inside the duct at s ${(L.SN - p[0]).toFixed(2)}, y ${p[1].toFixed(2)}, z ${p[2].toFixed(2)}`);
+  }
+});
+
 test('the inlet cowl closes at its corners and its lip matches the photographs', () => {
   // the four walls share their corner points all the way back: a mismatch folds the surface over on itself
   const n = L.cowlRing(0).length;

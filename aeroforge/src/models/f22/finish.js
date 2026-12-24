@@ -88,7 +88,7 @@ const BODY = /* glsl */`
 			vec2 mu = p * 4.0, mx = gx * ${(SPAN * 4).toFixed(2)}, my = gy * ${(SPAN * 4).toFixed(2)};
 			float wm = 1.0 - smoothstep( 1.0, 4.0, max( length( mx ), length( my ) ) * 1024.0 );
 			vec4 m = textureGrad( rapMicro, mu, mx, my );
-			vec2 mn = ( m.rg * 2.0 - 1.0 ) * 0.09 * wm;
+			vec2 mn = ( m.rg * 2.0 - 1.0 ) * 0.028 * wm;
 			rapBump += mn.x * vRapX + mn.y * axis;
 			rapRough += ( m.b - 0.5 ) * 0.10 * wm;
 			diffuseColor.rgb *= 1.0 + ( m.a - 0.5 ) * 0.04 * wm;

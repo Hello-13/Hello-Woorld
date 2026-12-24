@@ -91,7 +91,9 @@ export function buildAccess(ctx) {
     for (const side of [1, -1]) {
       const grid = ts.map((t) => us.map((u) => {
         const s = lerp(sF(u), sB(u), t), zz = side * lerp(zi(s), D.zOut, u);
-        return [X(s), onSkin(X(s), zz, lowerAt(s, zz)) - 0.004, zz];
+        // (4 mm along the skin's normal: straight down would sink the edge where the wall steepens)
+        const at = (z) => onSkin(X(s), side * z, lowerAt(s, side * z)), az = Math.abs(zz), y = at(az), m = Math.max(-1, Math.min(6, (y - at(az - 0.004)) / 0.004)), l = Math.hypot(m, 1);
+        return [X(s), y - 0.004 / l, side * (az + (0.004 * m) / l)];
       }));
       g.push(slab(grid, () => [0, 0.018, -side * 0.012], V(0, -1, side * 0.5)));
     }

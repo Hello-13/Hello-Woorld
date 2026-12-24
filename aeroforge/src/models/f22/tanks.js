@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mesh } from '../../engine/assembly.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { F } from './materials.js';
+import { SN, ductDepth } from './layout.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const AX = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)];
@@ -56,19 +57,22 @@ function button(S, p, n, r, h) {
 }
 
 const COMP = ['x', 'y', 'z'];
-/** Raise a bar w wide where the plane {axis ax = c} cuts surface W: its top h outside the surface, its sides `base` deep. */
-function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r = 0.0036, keep = null }) {
+/** Raise a bar w wide where the plane {axis ax = c} cuts surface W: its top h outside the surface, its sides `base` deep.
+ *  free(i, j): whether an edge is the panel's rim; a bar stops 1.6 cm short of it, closed at the end. */
+function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r = 0.0036, keep = null, free = null }) {
   const K = COMP[ax], memo = new Map(), at = (i, j) => { const k = i < j ? i * 1e6 + j : j * 1e6 + i; if (!memo.has(k)) memo.set(k, P[i].clone().lerp(P[j], (c - P[i][K]) / (P[j][K] - P[i][K]))); return memo.get(k); };
   let run = pitch * 0.4;
   T.forEach((t, k) => {
     const n = fn[k]; if (Math.abs(n.getComponent(ax)) > 0.8) return;
-    const q = []; for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], da = P[a][K] - c, db = P[b][K] - c; if ((da < 0) !== (db < 0)) q.push(at(a, b)); }
+    const q = [], rim = []; for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], da = P[a][K] - c, db = P[b][K] - c; if ((da < 0) !== (db < 0)) { q.push(at(a, b)); rim.push(!!free && free(a, b)); } }
     if (q.length !== 2 || (keep && !keep(q[0]))) return;
-    const d = q[1].clone().sub(q[0]), L = d.length(); if (L < 1e-4) return; d.normalize();
-    const s = n.clone().cross(d); if (s.dot(AX[ax]) < 0) { q.reverse(); d.negate(); s.negate(); }
+    const d = q[1].clone().sub(q[0]); let L = d.length(); if (L < 1e-4) return; d.normalize();
+    if (rim[0] || rim[1]) { const cut = 0.016; if (L < cut * (rim[0] + rim[1]) + 0.004) return; if (rim[0]) q[0] = q[0].clone().addScaledVector(d, cut); if (rim[1]) q[1] = q[1].clone().addScaledVector(d, -cut); L = q[0].distanceTo(q[1]); }
+    const s = n.clone().cross(d); if (s.dot(AX[ax]) < 0) { q.reverse(); rim.reverse(); d.negate(); s.negate(); }
     const off = n.clone().multiplyScalar(h), dn = n.clone().multiplyScalar(-base), pt = (i, k2) => q[i].clone().add(off).addScaledVector(s, k2 * w), a0 = pt(0, -0.5), b0 = pt(1, -0.5), a1 = pt(0, 0.5), b1 = pt(1, 0.5);
     // (n = d × s… so a0, b0, b1, a1 is counter-clockwise seen from outside when s = n × d)
     S.quad(a0, b0, b1, a1); S.quad(a1, b1, b1.clone().add(dn), a1.clone().add(dn)); S.quad(b0, a0, a0.clone().add(dn), b0.clone().add(dn));
+    if (rim[0]) S.quad(a0, a1, a1.clone().add(dn), a0.clone().add(dn)); if (rim[1]) S.quad(b1, b0, b0.clone().add(dn), b1.clone().add(dn));
     if (bolt) { for (; run < L; run += pitch) for (const e of [-0.27, 0.27]) button(bolt, q[0].clone().add(off).addScaledVector(d, run).addScaledVector(s, w * e), n, r, r * 0.55); run -= L; }
   });
 }
@@ -77,9 +81,9 @@ function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r
  * The inside of a skin panel (an open surface): the laminate's own dark inner face, its rim, co-cured hat stiffeners
  * lengthwise and around, and primed frame lands with their fastener rows. Returned in the geometry's own frame.
  */
-export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat = 0.014, thin = false } = {}) {
+export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat = 0.014, thin = false, room = null } = {}) {
   const W = weld(geo, false), { P, N, T } = W, inner = new Soup(), hats = new Soup(), land = new Soup(), bolt = new Soup();
-  const Q = P.map((p, i) => p.clone().addScaledVector(N[i], -t)), E = new Map();
+  const Q = P.map((p, i) => p.clone().addScaledVector(N[i], -(room ? Math.max(2e-4, Math.min(t, room(p) - 0.003)) : t))), E = new Map();
   for (const [a, b, c] of T) {
     inner.tri(Q[a], Q[c], Q[b]);
     for (const [i, j] of [[a, b], [b, c], [c, a]]) { const k = i < j ? i * 1e6 + j : j * 1e6 + i; const e = E.get(k); if (e) e.n++; else E.set(k, { i, j, n: 1 }); }
@@ -89,7 +93,7 @@ export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat
   const box = new THREE.Box3().setFromPoints(P), lo = box.min.toArray(), hi = box.max.toArray();
   const grid = (ax, pitch) => { const n = Math.max(1, Math.round((hi[ax] - lo[ax]) / pitch)); return [...Array(Math.max(0, n - 1)).keys()].map((i) => lo[ax] + ((hi[ax] - lo[ax]) * (i + 1)) / n + 1.3e-4); };
   // a wing or fin closes to a sharp edge all round: no stiffeners where the two skins come within 9 cm of each other
-  let keep = null;
+  let keep = room && ((p) => room(p) > 0.028);
   if (thin) {
     const d = [0, 1, 2].sort((a, b) => hi[a] - lo[a] - hi[b] + lo[b]), [n, u, v] = d.map((k) => COMP[k]), bin = new Map(), key = (p, i = 0, j = 0) => `${Math.floor(p[u] / 0.12) + i},${Math.floor(p[v] / 0.12) + j}`;
     const put = (p) => { const e = bin.get(key(p)); if (e) { e[0] = Math.min(e[0], p[n]); e[1] = Math.max(e[1], p[n]); } else bin.set(key(p), [p[n], p[n]]); };
@@ -97,18 +101,20 @@ export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat
     keep = (p) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const e = bin.get(key(p, i, j)); if (!e || e[1] - e[0] < 0.09) return false; } return true; };
   }
   for (const ax of thin ? [2, 0] : [2, 1]) for (const c of grid(ax, thin && ax === 0 ? 0.6 : stringers)) bars(I, ax, c, { w: 0.02, h: hat, base: hat, S: hats, keep });
-  if (!thin) for (const c of grid(0, ribs)) bars(I, 0, c, { w: 0.055, h: hat + 0.002, base: hat + 0.002, S: land, bolt, r: 0.0042 });
+  if (!thin) for (const c of grid(0, ribs)) bars(I, 0, c, { w: 0.055, h: hat + 0.002, base: hat + 0.002, S: land, bolt, r: 0.0042, keep });
   const out = [mesh(toCreasedNormals(inner.geo(), 0.35), F.laminate()), mesh(hats.geo(), F.laminateRib())];
   if (land.p.length) out.push(mesh(land.geo(), F.tank()));
   if (bolt.p.length) out.push(mesh(bolt.geo(), F.steel()));
   return out;
 }
+/** Room (m) between a point of the cowl and the inlet duct: its lining and stiffeners must fit in it. */
+const offDuct = (p) => -ductDepth(SN - p.x, p.y, p.z);
 /** Give every fuselage and wing skin its inside. The backs are flagged `inner`: not drawn while the jet is whole. */
 export function backSkins(parts, names) {
   for (const p of parts) {
     if (!names.test(p.name)) continue;
     const skins = []; p.traverse((o) => { if (o.isMesh && o.material.userData?.raptor && !o.userData.inner) skins.push(o); });
-    for (const o of skins) for (const m of skinBacking(o.geometry, { thin: /^(Wing|Vertical)/.test(p.name) })) { m.userData.inner = true; m.userData.noSeams = true; o.add(m); }
+    for (const o of skins) for (const m of skinBacking(o.geometry, { thin: /^(Wing|Vertical)/.test(p.name), room: /^Caret/.test(p.name) ? offDuct : null })) { m.userData.inner = true; m.userData.noSeams = true; o.add(m); }
   }
 }
 
@@ -212,13 +218,14 @@ function doorPan(geo) {
       const skin = new Set([out]); for (const k of skin) for (const o of near(k)) if (!face.has(o) && fn[o].dot(fn[k]) > 0.45) skin.add(o);
       for (const k of shell) if (!face.has(k) && !skin.has(k)) { cut.add(src[k]); edge.tri(...T[k].map((i) => P[i])); }
     }
+    const free = (a, b) => E.get(a < b ? a * 1e6 + b : b * 1e6 + a).filter((k) => face.has(k)).length < 2;
     const I = { P: Q, T: [...face].map((k) => T[k]), fn: [...face].map((k) => fn[k]) }, box = new THREE.Box3();
     for (const t of I.T) { pan.tri(Q[t[0]], Q[t[1]], Q[t[2]]); for (const i of t) box.expandByPoint(Q[i]); }
     const size = box.getSize(V(0, 0, 0)), across = size.y > size.z ? 1 : 2, w = size.getComponent(across), small = size.x < 0.6;
     if (w < 0.1) continue;
     for (const [ax, pitch] of [[0, small ? 0.14 : 0.24], [across, small ? 0.13 : 0.18]]) {
       const n = Math.max(2, Math.round(size.getComponent(ax) / pitch));
-      for (let i = 1; i < n; i++) bars(I, ax, box.min.getComponent(ax) + (size.getComponent(ax) * i) / n + 1.7e-4, { w: ax ? 0.014 : 0.022, h: ax ? 0.006 : 0.009, base: ax ? 0.0065 : 0.0095, S: rib });
+      for (let i = 1; i < n; i++) bars(I, ax, box.min.getComponent(ax) + (size.getComponent(ax) * i) / n + 1.7e-4, { w: ax ? 0.014 : 0.022, h: ax ? 0.006 : 0.009, base: ax ? 0.0065 : 0.0095, S: rib, free });
     }
     // the land: along every free edge of the inner face
     let run = 0.02;

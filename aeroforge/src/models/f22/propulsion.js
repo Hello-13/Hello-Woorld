@@ -138,11 +138,18 @@ export function buildPropulsion(ctx) {
       // sealed to the doors; inboard it stops outboard of the upper longeron, which runs under the doors' inboard land)
       const mouth = loop(ms, mz, (sv, zz) => [X(sv), FR.topAt(sv, zz) - 0.019, side * zz]);
       plen.push(FR.gridSurface([foot, mouth], { closed: true, uv: 'n' }));
+      // louvres across the port in the duct's roof, each blade tilted aft, and the plenum's bolted rims
+      const slats = [], rims = [], NB = 11, pitch = (fs[1] - fs[0]) / NB;
+      for (let b = 0; b < NB; b++) {
+        const sv = fs[0] + (b + 0.5) * pitch, row = (ds, up) => [...Array(6).keys()].map((q) => { const zz = lerp(fz[0], fz[1], q / 5); return [X(sv + ds), roof(sv + ds, zz) + up, side * zz]; });
+        slats.push(slab([row(-pitch * 0.56, 0.006), row(pitch * 0.56, 0.022)], () => [0, 0.003, 0]));
+      }
+      for (const [lp, dy] of [[foot, 0.004], [mouth, -0.004]]) { const c = new THREE.CatmullRomCurve3(lp.map((q) => new THREE.Vector3(q[0], q[1] + dy, q[2])), true, 'catmullrom', 0); rims.push(new THREE.TubeGeometry(c, 120, 0.005, 8, true)); }
       P(`Inlet bypass duct (${R})`, {
         system: 'Propulsion', material: 'Composite plenum off the top of the S-duct', mass: 10,
         explode: [-0.2, 1.25, 1.35 * side],
         desc: 'A short plenum taps the roof of the serpentine duct where it crosses over toward the engine and leads straight up to the bypass doors, so spilled air leaves before it reaches the engine (plenum shape approximate).',
-      }, mesh(merge(plen), F.duct()));
+      }, [mesh(merge(plen), F.duct()), mesh(merge(slats), F.wheelDark()), mesh(merge(rims), F.alu())]);
     }
 
     // ---------------------------------------------------------------- F119 fan
@@ -318,7 +325,12 @@ export function buildPropulsion(ctx) {
           return [sx(s), lerp(yLE(z), yTE, t) + sgn * 0.035 * Math.sin(Math.PI * Math.min(1, t)) * t, z];
         }));
         g.add(mesh(slab(grid, (p, r) => [0, -sgn * lerp(0.035, 0.014, r / (TS.length - 1)), 0], new THREE.Vector3(0, sgn, 0)), F.wing()));
-        g.add(kitGroup((k) => { const t0 = 0.04, t1 = 0.62, y = (t) => lerp(yLE(zc), yTE, t) - sgn * lerp(0.035, 0.014, t); along(k, new THREE.Vector3(sx(lerp(S_EXT, S_EXIT, t0)), y(t0), zc), new THREE.Vector3(sx(lerp(S_EXT, S_EXIT, t1)), y(t1), zc), new THREE.Vector3(0, -sgn, 0), () => flapBack(k, 'laminateRib', (S_EXIT - S_EXT) * (t1 - t0), 2 * NW - 0.06, 0.005, { nl: 8, nx: 5, hinge: [0], r: 0.01 })); }));
+        // shallow ribs on the inner face, drawn from the flap's own surface
+        const on = (k, u, d) => { const q = S_EXT + (TE(u) - S_EXT) * k, t = (q - S_EXT) / (S_EXIT - S_EXT), z = zc + lerp(-NW - 0.002, NW + 0.002, u); return [sx(q), lerp(yLE(z), yTE, t) + sgn * (0.035 * Math.sin(Math.PI * Math.min(1, t)) * t - lerp(0.035, 0.014, k) + 0.003 - d), z]; };
+        const rib = [], K = [0.03, 0.15, 0.27, 0.39, 0.51, 0.63], U = [0.06, 0.17, 0.28, 0.39, 0.5, 0.61, 0.72, 0.83, 0.94];
+        for (const u of U) rib.push(slab([0, 0.008].map((d) => K.map((k) => on(k, u, d))), () => [0, 0, 0.004]));
+        for (const k of K) rib.push(slab([0, 0.008].map((d) => U.map((u) => on(k, u, d))), () => [0.004, 0, 0]));
+        g.add(mesh(merge(rib), F.laminateRib()));
         return p;
       };
       const extU = ext(1), extL = ext(-1);

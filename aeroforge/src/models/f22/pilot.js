@@ -92,8 +92,9 @@ export function pilotMeshes(S) {
     suit.push(limb(leg, [0.088, 0.09, 0.077, 0.064, 0.058, 0.047], { rows: 170, cols: 44, fold: cloth(80, 0.02, 0.55) }));
     // g-suit bladder panels over the thigh and calf, laced down the side
     gear.push(limb(leg.slice(0, 3).map((p) => p.clone().lerp(leg[1], 0.24)), [0.096, 0.096, 0.088], { rows: 24, cols: 32 }), limb(leg.slice(4).map((p) => p.clone().lerp(leg[5], 0.12)), [0.062, 0.056], { rows: 12, cols: 28 }));
-    const K = V(X(S - 0.27), 0.31, d * 0.133); black.push(new THREE.BoxGeometry(0.15, 0.007, 0.105).rotateZ(0.22).translate(K.x, K.y + 0.096, K.z)); // kneeboard
-    if (d < 0) grey.push(new THREE.BoxGeometry(0.135, 0.002, 0.09).rotateZ(0.22).translate(K.x, K.y + 0.101, K.z));
+    const K = V(X(S - 0.27), 0.31, d * 0.133); black.push(new THREE.BoxGeometry(0.15, 0.007, 0.105).rotateZ(0.22).translate(K.x, K.y + 0.091, K.z)); // kneeboard, on its strap
+    black.push(new THREE.TorusGeometry(0.0885, 0.004, 8, 40).scale(1, 1, 5).rotateY(Math.PI / 2).rotateZ(0.24).translate(K.x, K.y - 0.002, K.z));
+    if (d < 0) grey.push(new THREE.BoxGeometry(0.135, 0.002, 0.09).rotateZ(0.22).translate(K.x, K.y + 0.096, K.z));
     // boot: shaft, foot on the pedal and a lugged sole
     const A = leg[5]; boots.push(limb([V(A.x - 0.035, A.y + 0.035, A.z), V(A.x + 0.012, A.y - 0.01, A.z), V(A.x + 0.03, A.y - 0.048, A.z)], [0.053, 0.052, 0.046], { rows: 16 }));
     boots.push(limb([V(A.x + 0.0, A.y - 0.05, A.z), V(A.x + 0.06, A.y - 0.04, A.z), V(A.x + 0.15, A.y - 0.005, A.z), V(A.x + 0.215, A.y + 0.024, A.z)], [0.036, 0.045, 0.042, 0.022], { rows: 24 }));
