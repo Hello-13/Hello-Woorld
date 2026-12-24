@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mesh } from '../../engine/assembly.js';
 import { turned, bolt, screw, plateYZ } from '../../engine/kit.js';
-import { kitGroup, along, lug, clevis, pin, union, plateXY } from './hardware.js';
+import { kitGroup, along, lug, clevis, pin, union, plateXY, jackBarrel, rodEnd } from './hardware.js';
 import * as FR from './layout.js';
 
 const HP = Math.PI / 2, TAU = Math.PI * 2;
@@ -53,6 +53,67 @@ function rings(F, R, inward = false) {
   }
 }
 
+// ------------------------------------------------------------------ stabilator pivot
+/** Radius of the pivot shaft in its bearings: a 10 in cylinder (Machine Design, 26 Feb 1999). */
+export const PIVOT_R = 0.127;
+const CRANK = [0.06, -0.156];                                    // the crank's eye from the shaft's axis (x, y)
+/**
+ * The stabilator's fibre-placed composite pivot shaft: a 10 in cylinder in the boom's bearings that blends, outside the
+ * boom, into a rectangular spar about 4 in wide running out inside the stabilator. half(z): half the depth it has there.
+ * Returned with its bearing journals, its inboard retaining cap and the actuator's crank, clamped on between the bearings.
+ */
+export function pivotShaft(side, { zIn = 1.418, zCyl = 1.695, zBox = 1.9, zEnd = 3.15, half }) {
+  const F0 = new Faces(), ox = X(FR.STAB.pivotS), oy = FR.STAB.y, n = 64;
+  const row = (z, wall = 0) => {
+    const t = FR.smooth(zCyl, zBox, z), a = lerp(PIVOT_R, 0.051, t) - wall, b = lerp(PIVOT_R, Math.min(PIVOT_R, half(Math.max(z, zBox))), t) - wall, m = 2 / lerp(2, 7, t);
+    return [...Array(n).keys()].map((i) => { const w = (i / n) * TAU, c = Math.cos(w), s = Math.sin(w); return V(ox - 0.035 * t + a * Math.sign(c) * Math.abs(c) ** m, oy + b * Math.sign(s) * Math.abs(s) ** m, side * z); });
+  };
+  const zs = [zIn, 1.5, 1.6, ...[...Array(17).keys()].map((i) => lerp(zCyl, zBox, i / 16)), 2.1, 2.3, 2.5, 2.7, 2.9, zEnd];
+  rings(F0, zs.map((z) => row(z)));
+  const inner = [zIn, zCyl].map((z) => row(z, 0.03)); rings(F0, inner, true);
+  for (const [a, b, o] of [[row(zIn), inner[0], -side], [row(zEnd), row(zEnd, 0.02), side]]) for (let i = 0; i < n; i++) { const j = (i + 1) % n; F0.quad(a[i], a[j], b[j], b[i], V(0, 0, o)); }
+  { const e = row(zEnd, 0.02), c = V(ox - 0.035, oy, side * zEnd); for (let i = 0; i < n; i++) F0.tri(c, e[i], e[(i + 1) % n], V(0, 0, side)); }
+  // where the shaft crosses the gap between the body's edge and the tail it wears a sleeve in the skin's own coating
+  const S0 = new Faces(); rings(S0, [1.8, 1.83, 1.86, 1.88, 1.9, 1.92, 1.955].map((z) => row(z, -0.0012)));
+  const kit = kitGroup((k) => {
+    // in the shaft's frame: x along its axis, outboard
+    const ax = (z, fn) => k.at(ox, oy, side * z, [0, -side * HP, 0], fn), r = PIVOT_R;
+    for (const z of [1.45, 1.65]) ax(z, () => k.add('chrome', turned([[-0.024, r - 0.001], [-0.024, r + 0.0008], [0.024, r + 0.0008], [0.024, r - 0.001]], 72)));      // metal sleeves the bearings run on
+    ax(zIn, () => { k.add('machined', turned([[-0.006, 0.05], [-0.006, r - 0.012], [-0.002, r - 0.004], [0.004, r - 0.004], [0.004, 0.05], [-0.006, 0.05]], 64)); k.boltRing('steel', 16, r - 0.02, -0.006, 0.0038, -1); });
+    // the crank: a split clamp round the shaft with an arm down to the actuator's rod end
+    const [cx, cy] = CRANK, L = Math.hypot(cx, cy), th = Math.atan2(cy, cx);
+    k.at(ox, oy, side * 1.55, () => {
+      const ring = (a, m, f, g) => [...Array(m + 1).keys()].map((i) => { const w = f + ((g - f) * i) / m; return [a * Math.cos(w), a * Math.sin(w)]; });
+      k.add('machined', plateXY([...ring(r + 0.013, 60, th + 0.42, th + TAU - 0.42), [cx + 0.024 * Math.cos(th - 0.9), cy + 0.024 * Math.sin(th - 0.9)], [cx + 0.024 * Math.cos(th), cy + 0.024 * Math.sin(th)], [cx + 0.024 * Math.cos(th + 0.9), cy + 0.024 * Math.sin(th + 0.9)]], [ring(r + 0.0005, 60, 0, TAU).slice(0, -1).reverse()], 0.02, 0.0015), [0, 0, 0.021]);
+      k.add('machined', plateXY([...ring(r + 0.013, 60, th + 0.42, th + TAU - 0.42), [cx + 0.024 * Math.cos(th - 0.9), cy + 0.024 * Math.sin(th - 0.9)], [cx + 0.024 * Math.cos(th), cy + 0.024 * Math.sin(th)], [cx + 0.024 * Math.cos(th + 0.9), cy + 0.024 * Math.sin(th + 0.9)]], [ring(r + 0.0005, 60, 0, TAU).slice(0, -1).reverse()], 0.02, 0.0015), [0, 0, -0.021]);
+      pin(k, cx, cy, 0.07, 0.009);
+      for (let i = 0; i < 10; i++) { const w = th + 0.75 + (i / 9) * (TAU - 1.5); k.add('steel', new THREE.CylinderGeometry(0.0035, 0.0035, 0.066, 10).rotateX(HP), [(r + 0.0065) * Math.cos(w), (r + 0.0065) * Math.sin(w), 0]); }
+    });
+  });
+  return { shaft: F0.geo(0.6), sleeve: S0.geo(0.6), kit };
+}
+/** The stabilator's actuator, lying forward inside the boom from the crank: a tandem ram with its servo-valve manifold. */
+export function stabActuator(side, s0 = 15.68) {
+  return kitGroup((k) => {
+    const z = side * 1.55, a = V(X(s0), -0.115, z), b = V(X(FR.STAB.pivotS) + CRANK[0], FR.STAB.y + CRANK[1], z), T = a.distanceTo(b), R = 0.047, rr = 0.019, L = 0.5;
+    along(k, a, b, V(0, 1, 0), () => {
+      jackBarrel(k, L, R, rr);
+      // centre gland between the two pistons, the rod and its bearing eye
+      k.add('machined', turned([[L * 0.5 - 0.026, R * 0.8], [L * 0.5 - 0.026, R * 1.06], [L * 0.5 + 0.026, R * 1.06], [L * 0.5 + 0.026, R * 0.8]], 48)); k.boltRing('steel', 12, R * 0.96, L * 0.5 + 0.026, 0.0024);
+      k.add('chrome', turned([[L - 0.03, 0], [L - 0.03, rr], [T - 0.05, rr], [T - 0.05, 0]], 40));
+      k.at(T, 0, 0, [0, Math.PI, 0], () => rodEnd(k, 0.0125));
+      // servo-valve manifold on the barrel's side: valves, position sensor and one connector per channel of the triplex controls
+      k.box('castMg', 0.2, 0.05, 0.03, [L * 0.56, 0.012, -side * (R + 0.008)], null, 0.004);
+      for (const [x, y] of [[0.05, 0.0], [0.0, 0.0], [-0.05, 0.0]]) { k.at(L * 0.56 + x, 0.037 + y, -side * (R + 0.008), [0, 0, HP], () => { k.add('steel', turned([[0, 0.011], [0.016, 0.011], [0.018, 0.009], [0.018, 0]], 24)); }); k.connector([L * 0.56 + x, 0.012, -side * (R + 0.024)], 0.007, { rot: [0, side * HP, 0], cable: 0.008 }); }
+      k.bolts('steel', [[L * 0.56 + 0.09, 0.037, -side * (R + 0.008)], [L * 0.56 - 0.09, 0.037, -side * (R + 0.008)]], 0.003, 'y');
+      k.add('machined', turned([[L * 0.2, 0], [L * 0.2, 0.008], [T - 0.14, 0.008], [T - 0.14, 0.004], [T - 0.08, 0.004], [T - 0.08, 0]], 20), [0, R + 0.016, side * 0.02]);          // position transducer
+      k.box('machined', 0.012, 0.05, 0.02, [T - 0.085, R * 0.5, side * 0.018], null, 0.002);
+    });
+    // its anchor: a clevis on the boom's frame
+    k.at(a.x + 0.05, a.y, z, [0, Math.PI, 0], () => { k.box('machined', 0.014, 0.13, 0.12, null, null, 0.003); k.bolts('steel', [1, -1].flatMap((u) => [1, -1].map((v) => [0.007, u * 0.05, v * 0.046])), 0.0045, 'x'); k.at(0, 0, 0, () => clevis(k, 'machined', 0.05, 0.02, 0.03, 0.042, 0.012)); });
+  });
+}
+
 // ------------------------------------------------------------------ aft booms
 /**
  * One welded titanium boom (right side at side = 1): isogrid panels between corner chords, machined frames with their
@@ -70,7 +131,20 @@ export function aftBoom(side, { s0, s1, z, w, top, bot }) {
   const N = 44;
   for (const f of face) {
     const on = (s, v, h = 0) => f.at(s, v).addScaledVector(f.n, h);
-    for (let i = 0; i < N; i++) { const a = lerp(s0, s1, i / N), b = lerp(s0, s1, (i + 1) / N); sheet.quad(on(a, 0.02, -D), on(b, 0.02, -D), on(b, 0.98, -D), on(a, 0.98, -D), f.n); }
+    // (the side walls are bored for the pivot shaft: the sheet runs from the hole out to a rectangle of whole segments round it)
+    const bored = f.n.z !== 0, h0 = Math.floor(((FR.STAB.pivotS - PIVOT_R - 0.03 - s0) / (s1 - s0)) * N), h1 = Math.ceil(((FR.STAB.pivotS + PIVOT_R + 0.03 - s0) / (s1 - s0)) * N);
+    if (bored) {
+      const sa = lerp(s0, s1, h0 / N), sb = lerp(s0, s1, h1 / N), m = 72, sp = FR.STAB.pivotS, yp = FR.STAB.y, zf = f.at(sp, 0.5).z - f.n.z * D, P0 = [], P1 = [];
+      const corner = [[sa, 0.98], [sa, 0.02], [sb, 0.02], [sb, 0.98]].map(([s, v]) => Math.atan2(on(s, v).y - yp, s - sp));
+      const angles = [...[...Array(m).keys()].map((i) => (i / m) * TAU - Math.PI), ...corner].sort((a, b) => a - b);
+      for (const w of angles) {
+        const c = Math.cos(w), q = Math.sin(w); let lo = 0, hi = 1;
+        for (let i = 0; i < 26; i++) { const t = (lo + hi) / 2, s = sp + t * c, y = yp + t * q; if (s > sa && s < sb && y > on(s, 0.02).y && y < on(s, 0.98).y) lo = t; else hi = t; }
+        P0.push(V(X(sp + (PIVOT_R + 0.012) * c), yp + (PIVOT_R + 0.012) * q, zf)); P1.push(V(X(sp + Math.max(lo, PIVOT_R + 0.0125) * c), yp + Math.max(lo, PIVOT_R + 0.0125) * q, zf));
+      }
+      for (let i = 0; i < angles.length; i++) { const j = (i + 1) % angles.length; sheet.quad(P0[i], P0[j], P1[j], P1[i], f.n); }
+    }
+    for (let i = 0; i < N; i++) { if (bored && i >= h0 && i < h1) continue; const a = lerp(s0, s1, i / N), b = lerp(s0, s1, (i + 1) / N); sheet.quad(on(a, 0.02, -D), on(b, 0.02, -D), on(b, 0.98, -D), on(a, 0.98, -D), f.n); }
     // corner chords: a flange along both edges of every face
     for (let i = 0; i < N; i++) { const a = lerp(s0, s1, i / N), b = lerp(s0, s1, (i + 1) / N); for (const v of [0, 1]) { const H = f.at(a, 1).distanceTo(f.at(a, 0)), q = 0.02 / H, u = v ? 1 - q : q; frame.quad(on(a, v), on(b, v), on(b, u), on(a, u), f.n); frame.quad(on(a, u), on(b, u), on(b, u, -D), on(a, u, -D), f.at(a, 0.5).sub(f.at(a, v))); } }
     // machined frames: a land round the box, a weld bead along each side of it where the panels meet it
@@ -83,13 +157,13 @@ export function aftBoom(side, { s0, s1, z, w, top, bot }) {
     for (let i = 0; i < frames.length - 1; i++) {
       const a = frames[i] + 0.036, b = frames[i + 1] - 0.036, H = f.at(a, 1).distanceTo(f.at(a, 0)) - 0.04, rows = Math.max(1, Math.round(H / 0.1)), cols = Math.max(2, Math.round((b - a) / ((H / rows) * 1.155)));
       const v = (j, s) => { const h = f.at(s, 1).distanceTo(f.at(s, 0)), q = 0.02 / h; return lerp(q, 1 - q, j / rows); };
-      const cv = covers[f.k].find((c) => c > a && c < b), shut = (p) => { if (cv === undefined) return false; const o = f.at(cv, 0.5), q = p.clone().sub(o); return Math.hypot(q.x / 0.102, (f.n.y ? q.z : q.y) / (Math.min(0.075, H * 0.4) + 0.005)) < 1; };
+      const cv = covers[f.k].find((c) => c > a && c < b), bore = f.n.z !== 0 && FR.STAB.pivotS > a && FR.STAB.pivotS < b, shut = (p) => { if (bore) return Math.hypot(p.x - X(FR.STAB.pivotS), p.y - FR.STAB.y) < PIVOT_R + 0.022; if (cv === undefined) return false; const o = f.at(cv, 0.5), q = p.clone().sub(o); return Math.hypot(q.x / 0.102, (f.n.y ? q.z : q.y) / (Math.min(0.075, H * 0.4) + 0.005)) < 1; };
       const put = (sa, ja, sb, jb) => {
         sa = Math.min(b, Math.max(a, sa)); sb = Math.min(b, Math.max(a, sb));
         const pa = on(sa, v(ja, sa), -D), pb = on(sb, v(jb, sb), -D);
         if (pa.distanceTo(pb) < 0.012) return;
         // (ribs run up to the cover's doubler and stop there)
-        const n = cv === undefined ? 1 : 24, q = (i) => pa.clone().lerp(pb, i / n);
+        const n = cv === undefined && !bore ? 1 : 24, q = (i) => pa.clone().lerp(pb, i / n);
         for (let i = 0, from = -1; i <= n; i++) { const ok = i < n && !shut(q(i + 0.5)); if (ok && from < 0) from = i; if (!ok && from >= 0) { rib.bar(q(from), q(i), f.n, 0.0035, D - 0.001); from = -1; } }
       };
       const step = (b - a) / cols;
@@ -116,9 +190,10 @@ export function aftBoom(side, { s0, s1, z, w, top, bot }) {
     // stabilator spindle bearings: a bolted housing on each side wall
     const sp = FR.STAB.pivotS, yp = FR.STAB.y;
     for (const q of [1, -1]) k.at(X(sp), yp, side * (z + (q * w) / 2), [0, -q * side * HP, 0], () => {
-      k.add('machined', turned([[-0.02, 0.064], [-0.02, 0.092], [0.004, 0.092], [0.006, 0.09], [0.006, 0.08], [0.015, 0.077], [0.015, 0.066], [-0.02, 0.064]], 48));
-      k.add('chrome', turned([[-0.018, 0.0625], [0.013, 0.0625], [0.013, 0.066], [-0.018, 0.066], [-0.018, 0.0625]], 48));
-      k.boltRing('steel', 12, 0.0852, 0.0055, 0.0036);
+      const r = PIVOT_R;
+      k.add('machined', turned([[-0.02, r + 0.006], [-0.02, r + 0.024], [0.004, r + 0.024], [0.006, r + 0.022], [0.006, r + 0.012], [0.013, r + 0.01], [0.013, r + 0.006], [-0.02, r + 0.006]], 72));
+      k.add('chrome', turned([[-0.018, r + 0.001], [0.011, r + 0.001], [0.011, r + 0.006], [-0.018, r + 0.006], [-0.018, r + 0.001]], 72));
+      k.boltRing('steel', 24, r + 0.0172, 0.0055, 0.0026);
     });
     // end bulkheads: pocketed webs with a lightening hole
     for (const [s, d] of [[s0, 1], [s1, -1]]) {
@@ -367,6 +442,45 @@ export function sphereAccumulator(k, R) {
   k.box('label', R * 0.03, R * 0.32, R * 0.46, [0, 0, 0], null, 0.0004);
   k.at(0, 0, 0, [0, 0.62, 0.5], () => k.box('label', 0.0012, R * 0.36, R * 0.55, [r * 0.985, 0, 0], null, 0.0003));
 }
+/**
+ * High-pressure gas or suppressant bottle, L long about x over its domes and R in radius: drawn shell with its girth
+ * weld, two padded strap clamps on saddles, and at +x the neck with its valve head, gauge and burst disc.
+ * eye: an optical flash detector on the valve head (dry-bay canisters).
+ */
+export function gasBottle(k, L, R, metal, { eye = false } = {}) {
+  const h = L / 2 - R, d = [...Array(15).keys()].map((i) => (i / 14) * HP);
+  k.add(metal, turned([...d.map((a) => [-h - R * Math.cos(a), R * Math.sin(a)]), ...d.slice().reverse().map((a) => [h + R * Math.cos(a), R * Math.sin(a)])], 56));
+  for (const x of [-h, h]) k.add('steel', turned([[x - 0.0018, R * 0.99], [x - 0.0006, R * 1.012], [x + 0.0006, R * 1.012], [x + 0.0018, R * 0.99]], 56));              // girth welds
+  for (const x of [-0.58 * h, 0.58 * h]) k.at(x, 0, 0, () => {
+    const w = R * 0.2;
+    k.add('black', turned([[-w * 1.2, R * 0.99], [-w * 1.2, R * 1.025], [w * 1.2, R * 1.025], [w * 1.2, R * 0.99]], 56)); k.add('steel', turned([[-w, R * 1.02], [-w, R * 1.05], [w, R * 1.05], [w, R * 1.02]], 56));
+    k.box('machined', w * 2.6, R * 0.3, R * 1.1, [0, -R * 1.02, 0], null, R * 0.04);
+    for (const q of [1, -1]) { k.box('steel', w * 1.6, R * 0.12, R * 0.26, [0, q * R * 0.1, R * 1.12], null, 0.0008); k.bolts('steel', [[w * 0.8, -R * 0.9, q * R * 0.44], [-w * 0.8, -R * 0.9, q * R * 0.44]], R * 0.05, 'y'); }
+    k.add('steel', new THREE.CylinderGeometry(R * 0.045, R * 0.045, R * 0.42, 12), [0, 0, R * 1.14]);
+  });
+  k.at(h + R, 0, 0, () => {
+    k.add('machined', turned([[-R * 0.12, R * 0.42], [R * 0.02, R * 0.4], [R * 0.06, R * 0.3], [R * 0.2, R * 0.3], [R * 0.2, 0]], 40));
+    k.box('machined', R * 0.55, R * 0.62, R * 0.55, [R * 0.44, 0, 0], null, R * 0.06);
+    union(k, [R * 0.44, R * 0.3, 0], R * 0.13); k.add('steel', turned([[R * 0.7, R * 0.2], [R * 0.86, R * 0.2], [R * 0.88, R * 0.12], [R * 0.88, 0]], 6));
+    if (eye) k.at(R * 0.44, 0, R * 0.26, [0, -HP, 0], () => { k.add('anodised', turned([[0, R * 0.3], [R * 0.3, R * 0.3], [R * 0.36, R * 0.26], [R * 0.36, R * 0.2]], 36)); k.add('gold', turned([[R * 0.3, R * 0.2], [R * 0.36, R * 0.1], [R * 0.37, 0]], 30)); });
+    else k.at(R * 0.44, 0, R * 0.26, [0, -HP, 0], () => { k.add('steel', turned([[0, R * 0.25], [R * 0.16, R * 0.27], [R * 0.2, R * 0.25], [R * 0.2, R * 0.21], [R * 0.17, R * 0.2]], 40)); k.add('label', turned([[R * 0.172, R * 0.21], [R * 0.172, 0]], 36)); k.box('black', R * 0.02, R * 0.2, R * 0.025, [R * 0.18, R * 0.06, 0], [0.6, 0, 0], 0.0002); });
+    k.connector([R * 0.44, -R * 0.02, -R * 0.27], R * 0.11, { rot: [0, HP, 0], cable: 0 });
+  });
+  k.at(0, 0, 0, [0.9, 0, 0], () => k.box('label', h * 0.55, 0.0012, R * 0.6, [0, R * 0.995, 0], null, 0.0003));
+}
+/** Spherical fire bottle of radius R: welded halves, two cartridge-fired discharge heads, fill valve and gauge, mount lugs on the seam. side: which way (±z) its first discharge head points; the second points down. */
+export function fireBottle(k, R, side = 1) {
+  const P = []; for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI; P.push([-R * Math.cos(a), R * Math.sin(a)]); }
+  k.at(0, 0, 0, [0, 0, HP], () => { k.add('red', turned(P, 64)); k.add('steel', turned([[-0.004, R * 0.98], [-0.004, R * 1.03], [0.004, R * 1.03], [0.004, R * 0.98]], 64)); });
+  for (let i = 0; i < 3; i++) k.at(0, 0, 0, [0, (i / 3) * TAU + side * HP, 0], () => { k.box('machined', R * 0.3, R * 0.11, R * 0.42, [R * 1.1, 0, 0], null, R * 0.03); k.bolts('steel', [[R * 1.14, R * 0.055, R * 0.12], [R * 1.14, R * 0.055, -R * 0.12]], R * 0.05, 'y'); });
+  for (const rot of [[0, -side * HP, 0], [0, 0, -HP]]) k.at(0, 0, 0, rot, () => {                                                                       // discharge heads, each with its cartridge and lead
+    k.add('machined', turned([[R * 0.95, R * 0.3], [R * 1.04, R * 0.3], [R * 1.06, R * 0.22], [R * 1.3, R * 0.22], [R * 1.32, R * 0.18], [R * 1.44, R * 0.18], [R * 1.44, R * 0.13], [R * 1.36, R * 0.12]], 36)); k.boltRing('steel', 6, R * 0.255, R * 1.04, R * 0.03);
+    k.add('brass', new THREE.CylinderGeometry(R * 0.08, R * 0.08, R * 0.32, 6).rotateX(HP), [R * 1.17, 0, R * 0.3]); k.connector([R * 1.17, 0, R * 0.45], R * 0.08, { rot: [0, -HP, 0], cable: R * 0.12 });
+  });
+  k.at(0, 0, 0, [0, 0, HP - 0.5], () => { k.add('steel', turned([[R * 0.97, R * 0.16], [R * 1.1, R * 0.16], [R * 1.12, R * 0.27], [R * 1.22, R * 0.27], [R * 1.24, R * 0.24], [R * 1.22, R * 0.22]], 36)); k.add('label', turned([[R * 1.222, R * 0.23], [R * 1.222, 0]], 32)); k.box('black', R * 0.02, R * 0.2, R * 0.025, [R * 1.23, R * 0.05, 0], [0.6, 0, 0], 0.0002); });
+  k.at(0, 0, 0, [0, 0, HP + 0.45], () => { k.add('machined', turned([[R * 0.97, R * 0.13], [R * 1.12, R * 0.13], [R * 1.14, R * 0.08], [R * 1.26, R * 0.08], [R * 1.26, 0]], 6)); });
+  k.add('label', new THREE.SphereGeometry(R * 1.004, 16, 10, Math.PI - 0.92, 0.62, HP - 0.55, 0.4));
+}
 /** Cylindrical piston accumulator along x: barrel between bolted end caps, gas valve and gauge, saddle clamps. */
 export function pistonAccumulator(k, L, R) {
   const e = L / 2;
@@ -409,12 +523,101 @@ export function centrifugalPump(k, L, R) {
   k.at(-h + 0.087, R * 0.94, 0, [0, 0, HP], () => k.add('castMg', turned([[-0.01, 0.017], [0.012, 0.015], [0.012, 0.022], [0.017, 0.022], [0.017, 0.011], [0.004, 0.0105], [0.004, 0]], 24))); k.at(-h + 0.087, R * 0.94, 0, [0, 0, HP], () => k.boltRing('steel', 4, 0.0165, 0.0165, 0.0022));
   k.box('castMg', 0.05, 0.03, R * 1.1, [-h + 0.145, -R * 0.6, 0], null, 0.005); k.connector([-h + 0.17, -R * 0.62, 0], 0.007, { cable: 0.008 });
 }
+/** The APU's turbine power module, 12 cm long about x: air scroll, small combustor, turbine case and exhaust stub. */
+export function powerModule(k) {
+  k.add('castMg', turned([[-0.06, 0], [-0.06, 0.034], [-0.054, 0.038], [-0.04, 0.038], [-0.036, 0.046], [-0.026, 0.052], [-0.008, 0.052], [0.002, 0.045], [0.004, 0.038], [0.004, 0]], 56));
+  k.boltRing('steel', 8, 0.028, -0.06, 0.003, -1); k.boltRing('steel', 12, 0.0465, -0.0305, 0.0022, -1);
+  k.add('inconel', turned([[0.002, 0.034], [0.006, 0.042], [0.012, 0.042], [0.014, 0.037], [0.034, 0.035], [0.036, 0.041], [0.041, 0.041], [0.043, 0.033], [0.058, 0.026]], 56));
+  k.add('hotDS', turned([[0.05, 0.025], [0.062, 0.022], [0.082, 0.022], [0.084, 0.0245]], 48)); k.boltRing('steel', 12, 0.0385, 0.041, 0.002);
+  // tangential air inlet with its union, fuel injector and igniter, the bracket that carries it on the gearbox
+  k.at(-0.017, 0.034, 0.028, [HP, 0, 0], () => { k.add('castMg', new THREE.CylinderGeometry(0.0145, 0.0165, 0.05, 28), [0, 0.018, 0]); k.add('machined', new THREE.CylinderGeometry(0.0195, 0.0195, 0.007, 32), [0, 0.045, 0]); });
+  for (const w of [0.6, 2.2, 3.9]) k.at(0.024, 0.036 * Math.cos(w), 0.036 * Math.sin(w), [w, 0, 0], () => k.add('brass', turned([[0, 0.0045], [0.012, 0.0045], [0.013, 0.0025], [0.02, 0.0025], [0.02, 0]], 12).rotateZ(HP)));
+  k.tube('pipe', [[0.024, 0.05, 0.034], [0.0, 0.066, 0.03], [-0.04, 0.05, 0.01], [-0.066, 0.02, -0.02]], 0.0032, 8);
+  k.box('machined', 0.018, 0.05, 0.03, [-0.02, -0.058, -0.012], null, 0.003); k.box('machined', 0.03, 0.008, 0.06, [-0.02, -0.084, -0.02], null, 0.002);
+}
 /** Splined drive shaft of radius r standing l off a face, along x. */
 function spline(k, x, r, l) {
   const d = Math.sign(l);
   k.add('machined', turned([[x, r * 1.9], [x + d * 0.003, r * 1.8], [x + d * 0.003, r * 1.1]], 32));
   k.add('chrome', turned([[x, 0], [x, r * 0.9], [x + l * 0.92, r * 0.9], [x + l, r * 0.75], [x + l, 0]], 28));
   for (let i = 0; i < 16; i++) k.at(0, 0, 0, [(i / 16) * TAU, 0, 0], () => k.box('steel', Math.abs(l) * 0.75, r * 0.2, r * 0.18, [x + l * 0.5, r * 0.92, 0], null, 0.0003));
+}
+/** Outline round circles [[z, y, r], …] grown by g: their convex hull. */
+function hull(C, g = 0) {
+  const P = C.flatMap(([z, y, r]) => [...Array(48).keys()].map((i) => { const a = (i / 48) * TAU; return [z + (r + g) * Math.cos(a), y + (r + g) * Math.sin(a)]; })).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (Q) => { const H = []; for (const p of Q) { while (H.length > 1 && (H.at(-1)[0] - H.at(-2)[0]) * (p[1] - H.at(-2)[1]) - (H.at(-1)[1] - H.at(-2)[1]) * (p[0] - H.at(-2)[0]) <= 1e-9) H.pop(); H.push(p); } return H.slice(0, -1); };
+  return [...half(P), ...half([...P].reverse())];
+}
+/** Points a pitch p apart round a closed outline. */
+const roundIt = (O, p) => { const L = O.map((a, i) => Math.hypot(O[(i + 1) % O.length][0] - a[0], O[(i + 1) % O.length][1] - a[1])), T = L.reduce((a, b) => a + b), n = Math.round(T / p), out = []; let i = 0, at = 0; for (let k = 0; k < n; k++) { const d = (k * T) / n; while (at + L[i] < d) at += L[i++]; const f = (d - at) / L[i], a = O[i], b = O[(i + 1) % O.length]; out.push([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]); } return out; };
+/**
+ * Airframe-mounted accessory drive, L long about x (forward), centred on the generator's axis: an aft gear case across the
+ * starter, the power take-off and the two pumps (zs: their offsets outboard), split on a bolted flange, and the
+ * step-up case ahead of it to the generator's pad, with its own oil system.
+ */
+export function accessoryDrive(k, side, L, zs) {
+  const a = L / 2, C = [[-0.15, -0.01, 0.082], [0, 0, 0.1], [zs[0], 0.005, 0.068], [zs[1], 0.005, 0.064]].map(([z, y, r]) => [z * side, y, r]);
+  // aft gear case in two castings either side of the split flange
+  k.add('castMg', plateYZ(hull(C), [], 0.05, 0.006), [-a + 0.025, 0, 0]); k.add('castMg', plateYZ(hull(C, -0.004), [], 0.045, 0.01), [-a + 0.079, 0, 0]);
+  k.add('machined', plateYZ(hull(C, 0.013), [], 0.013, 0.0015), [-a + 0.052, 0, 0]);
+  for (const [z, y] of roundIt(hull(C, 0.0065), 0.046)) for (const d of [1, -1]) k.at(-a + 0.052 + d * 0.0065, y, z, [0, 0, -d * HP], () => k.add('steel', bolt(0.0031)));
+  // bearing covers on the forward face, a boss and its bolts over each shaft; the power take-off's oil seal aft
+  for (const i of [0, 2, 3]) { const [z, y, r] = C[i]; k.at(-a + 0.101, y, z, () => { k.add('machined', turned([[0, r * 0.62], [0.008, r * 0.62], [0.01, r * 0.58], [0.01, r * 0.3], [0.006, r * 0.26], [0.006, 0]], 48)); k.boltRing('steel', 8, r * 0.49, 0.01, 0.0026); }); }
+  k.at(-a, -0.01, 0, [0, Math.PI, 0], () => { k.add('machined', turned([[-0.001, 0.056], [0.006, 0.056], [0.008, 0.053], [0.008, 0.03], [0.002, 0.028]], 56)); k.boltRing('steel', 10, 0.0475, 0.008, 0.0026); });
+  k.at(-a, -0.01, -0.15 * side, [0, Math.PI, 0], () => { k.add('machined', turned([[-0.001, 0.076], [0.005, 0.076], [0.007, 0.073], [0.007, 0.04], [0.001, 0.04]], 56)); });
+  // step-up case to the generator: a round-shouldered barrel with ribs, its joint ring and the generator's mounting flange
+  k.add('castMg', turned([[-a + 0.09, 0.098], [-a + 0.12, 0.094], [-a + 0.15, 0.084], [a - 0.12, 0.08], [a - 0.06, 0.088], [a - 0.03, 0.1], [a - 0.016, 0.1]], 72));
+  k.add('machined', turned([[a - 0.017, 0.06], [a - 0.017, 0.106], [a - 0.004, 0.106], [a - 0.001, 0.103], [a - 0.001, 0.074], [a - 0.009, 0.071], [a - 0.009, 0]], 72));
+  k.add('steel', turned([[a - 0.01, 0.034], [a - 0.004, 0.034], [a - 0.002, 0.032], [a - 0.002, 0.021], [a - 0.009, 0.02]], 48)); spline(k, a - 0.009, 0.016, 0.018); k.boltRing('steel', 12, 0.062, a - 0.009, 0.0026);
+  for (let i = 0; i < 16; i++) k.at(a - 0.017, 0.0985 * Math.cos((i / 16) * TAU), 0.0985 * Math.sin((i / 16) * TAU), [0, 0, HP], () => k.add('steel', bolt(0.0028)));
+  for (let i = 0; i < 10; i++) { const w = ((i + 0.5) / 10) * TAU; k.at(0, 0, 0, [w, 0, 0], () => k.add('castMg', plateXY([[-a + 0.1, 0.07], [a - 0.02, 0.07], [a - 0.02, 0.099], [a - 0.05, 0.095], [a - 0.12, 0.09], [-a + 0.15, 0.093], [-a + 0.1, 0.1]], [], 0.005, 0.001))); }
+  k.add('machined', turned([[-0.006, 0.078], [-0.006, 0.096], [0.006, 0.096], [0.006, 0.078]], 72), [0.03, 0, 0]); for (let i = 0; i < 20; i++) { const w = (i / 20) * TAU; k.at(0.036, 0.0905 * Math.cos(w), 0.0905 * Math.sin(w), [0, 0, -HP], () => k.add('steel', bolt(0.0022))); }
+  // sump and oil system: filter bowl, level glass, chip detector, filler with its chained cap, lines to the cooler
+  k.box('castMg', 0.13, 0.03, 0.1, [-0.05, -0.083, 0], null, 0.007); k.add('steel', turned([[0, 0.012], [0.008, 0.012], [0.008, 0]], 6), [-0.02, -0.098, 0.02], [0, 0, -HP]);
+  k.at(-0.07, -0.02, side * 0.083, () => { k.box('machined', 0.052, 0.038, 0.04, [0, 0.012, 0], null, 0.004); k.at(0, -0.006, side * 0.004, [0, 0, -HP], () => { k.add('anodised', turned([[0, 0.02], [0.05, 0.02], [0.056, 0.016], [0.058, 0.009], [0.058, 0]], 40)); k.add('steel', turned([[0.056, 0.0085], [0.066, 0.0085], [0.066, 0]], 6)); }); });
+  k.at(0.075, 0.0, side * 0.082, [0, -side * HP, 0], () => { k.add('machined', turned([[-0.004, 0.017], [0.007, 0.017], [0.009, 0.015], [0.009, 0.0095], [0.005, 0.0095]], 36)); k.add('brass', turned([[0.0052, 0.0095], [0.006, 0.006], [0.006, 0]], 24)); });
+  k.at(-0.055, 0.082, 0.02 * side, [0, 0, HP], () => { k.add('castMg', turned([[-0.01, 0.026], [0.018, 0.022], [0.026, 0.022]], 40)); k.add('orange', turned([[0.026, 0.0245], [0.036, 0.0245], [0.039, 0.021], [0.039, 0]], 14)); });
+  k.tube('steel', [[-0.055, 0.11, side * 0.042], [-0.035, 0.098, side * 0.052], [-0.02, 0.084, side * 0.05]], 0.0012, 6);
+  for (const [x, y] of [[-0.018, 0.045], [-0.018, -0.045]]) k.tube('pipe', [[x, y, -side * 0.07], [x, y, -side * 0.1], [x + 0.06, y * 0.9, -side * 0.112], [a - 0.05, y * 0.9, -side * 0.112]], 0.0065, 10);
+  // mounts to the frames: a trunnion lug on each shoulder and the aft steady lug, all on the airframe side
+  for (const z of [0.05, -0.05]) k.at(0.1, 0.07, z, () => { k.box('castMg', 0.05, 0.03, 0.026, [0, 0.0, 0], null, 0.004); k.at(0, 0.012, 0, [0, 0, HP], () => lug(k, 'machined', 0.024, 0.016, 0.034, 0.016, { hole: 0.45 })); });
+  k.at(-a + 0.079, 0.09, 0, () => { k.box('castMg', 0.034, 0.03, 0.05, null, null, 0.004); k.at(0, 0.012, 0, [0, 0, HP], () => lug(k, 'machined', 0.022, 0.015, 0.032, 0.016, { hole: 0.45 })); });
+  // low-oil-pressure and temperature senders, data plate
+  k.connector([0.02, -0.072, side * 0.055], 0.008, { rot: [0, -side * HP, 0], cable: 0 }); k.connector([0.06, -0.066, side * 0.056], 0.008, { rot: [0, -side * HP, 0], cable: 0 });
+  k.box('label', 0.05, 0.026, 0.0012, [0.12, 0.012, side * 0.0835], null, 0.0003);
+}
+/**
+ * Butterfly valve in a bleed-air duct: body of bore r and length l about x with a V-band coupling at each end, its shaft
+ * boss carrying a pneumatic diaphragm actuator and, inboard, the position switch; a regulator (reg) senses its own outlet.
+ */
+export function bleedValve(k, r, l, reg, side) {
+  const h = l / 2;
+  k.add('inconel', turned([[-h, r - 0.004], [-h, r + 0.007], [-h + 0.005, r + 0.007], [-h + 0.01, r], [-0.034, r + 0.001], [-0.028, r + 0.006], [0.028, r + 0.006], [0.034, r + 0.001], [h - 0.01, r], [h - 0.005, r + 0.007], [h, r + 0.007], [h, r - 0.004], [0, r - 0.004], [-h, r - 0.004]], 56));
+  for (const q of [1, -1]) k.at(q * (h - 0.001), 0, 0, () => {                                                                       // V-band and its T-bolt
+    k.add('steel', turned([[-0.009, r + 0.004], [-0.007, r + 0.011], [0.007, r + 0.011], [0.009, r + 0.004]], 56));
+    k.box('steel', 0.013, 0.016, 0.008, [0, 0.3 * r, -side * (r + 0.013)], null, 0.001); k.box('steel', 0.013, 0.016, 0.008, [0, -0.1 * r, -side * (r + 0.013)], null, 0.001);
+    k.add('steel', new THREE.CylinderGeometry(0.0022, 0.0022, 0.036, 10), [0, 0.1 * r, -side * (r + 0.013)]); k.add('steel', new THREE.CylinderGeometry(0.0045, 0.0045, 0.005, 6), [0, 0.1 * r + 0.018, -side * (r + 0.013)]);
+  });
+  k.add('hot', new THREE.CylinderGeometry(r - 0.005, r - 0.005, 0.003, 48).rotateZ(HP - (reg ? 0.55 : 1.45))); k.add('machined', new THREE.CylinderGeometry(0.005, 0.005, 2 * r - 0.004, 16));       // disc on its shaft
+  k.at(0, r, 0, [0, 0, HP], () => { k.add('machined', turned([[-0.004, 0.02], [0.008, 0.017], [0.02, 0.015], [0.02, 0.022], [0.026, 0.022], [0.026, 0]], 36)); k.boltRing('steel', 6, 0.018, 0.026, 0.002); });
+  // diaphragm actuator lying along the duct, its two dished halves bolted together, rod to the crank on the shaft
+  k.at(0.012, r + 0.038, 0, () => {
+    k.add('castMg', turned([[-0.052, 0], [-0.05, 0.01], [-0.042, 0.014], [-0.034, 0.027], [-0.0275, 0.03], [-0.0275, 0.037], [-0.0245, 0.037]], 48)); k.add('castMg', turned([[-0.0245, 0.037], [-0.0215, 0.037], [-0.0215, 0.03], [-0.014, 0.026], [-0.006, 0.013], [0.012, 0.011], [0.013, 0.008], [0.013, 0]], 48));
+    k.boltRing('steel', 12, 0.0335, -0.0215, 0.0017); k.add('chrome', new THREE.CylinderGeometry(0.0032, 0.0032, 0.022, 14).rotateZ(HP), [0.022, 0, 0]); k.box('machined', 0.01, 0.012, 0.012, [0.035, -0.003, 0], null, 0.0015);
+  });
+  k.box('boxLight', 0.03, 0.024, 0.022, [-0.002, r + 0.012, side * 0.03], null, 0.002); k.connector([-0.002, r + 0.012, side * 0.041], 0.0055, { rot: [0, -side * HP, 0], cable: 0.01 });
+  union(k, [-0.039, r + 0.038, 0], 0.0045, [0, 0, Math.PI]);
+  if (reg) k.tube('pipe', [[h - 0.03, r - 0.002, side * -0.012], [h - 0.03, r + 0.016, side * -0.018], [0.01, r + 0.07, side * -0.03], [-0.03, r + 0.066, side * -0.012], [-0.033, r + 0.06, side * -0.004]], 0.0026, 8);
+  k.box('label', 0.026, 0.0008, 0.012, [-0.004, -r - 0.0062, 0], null, 0.0002);
+}
+/** The tower shaft's housing standing H high on an engine gearbox: flanged top and bottom, ribbed, with its scavenge line. */
+export function towerHousing(k, H) {
+  k.at(0, 0, 0, [0, 0, HP], () => {
+    k.add('castMg', turned([[-0.004, 0.056], [0.008, 0.056], [0.01, 0.053], [0.012, 0.044], [0.03, 0.036], [H - 0.03, 0.036], [H - 0.012, 0.044]], 56));
+    k.add('machined', turned([[H - 0.012, 0.03], [H - 0.012, 0.052], [H, 0.052], [H, 0.03]], 56)); k.boltRing('steel', 10, 0.0495, 0.0095, 0.0024); k.boltRing('steel', 10, 0.047, H - 0.0125, 0.0022, -1);
+    for (let i = 0; i < 6; i++) k.at(0, 0, 0, [(i / 6) * TAU, 0, 0], () => k.add('castMg', plateXY([[0.008, 0.03], [H - 0.012, 0.03], [H - 0.012, 0.044], [H - 0.035, 0.039], [0.035, 0.039], [0.008, 0.05]], [], 0.005, 0.0008)));
+  });
+  k.tube('pipe', [[0.03, 0.03, 0.02], [0.056, 0.036, 0.026], [0.062, H * 0.7, 0.026], [0.045, H - 0.02, 0.02]], 0.0045, 8);
 }
 /** Drive pad for the two hydraulic pumps: one machined adapter with a ring of studs round each pump, dz apart. */
 export function twinPad(k, t, r, dz) {

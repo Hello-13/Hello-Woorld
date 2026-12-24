@@ -161,7 +161,7 @@ export function buildCockpit(ctx) {
     P('Canopy sill frame & seals', {
       system: 'Crew systems', material: 'Titanium sill frame, inflatable pressure seal', mass: 45,
       explode: [0, 3.4, 0],
-      desc: 'The transparency is bonded into a low sill frame with no bow frame across the pilot\'s view. When the canopy locks, a seal inflates against the sill to hold cockpit pressure; for ejection the whole canopy and frame are jettisoned by rocket motors.',
+      desc: 'The transparency is bonded into a low sill frame with no bow frame across the pilot\'s view; the canopy deck it closes onto is a single hot-isostatically-pressed titanium casting (Machine Design, 1999). When the canopy locks, a seal inflates against the sill to hold cockpit pressure; for ejection the whole canopy and frame are jettisoned by rocket motors.',
     }, [mesh(merge(g), F.canopyFrame()), mesh(merge(band), F.door())]);
     P = (n, i, o) => P0(n, i, o, blk);       // from here on: the cockpit block
     const V = (x, y, z) => new THREE.Vector3(x, y, z);

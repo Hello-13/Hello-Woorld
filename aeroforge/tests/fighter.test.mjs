@@ -860,3 +860,39 @@ test('no lit surface can write an undefined pixel, which bloom would spread acro
   // and the last step before a sample is stored drops NaN and infinity (written so that a NaN fails the comparison)
   assert.match(three.ShaderChunk.opaque_fragment, /if \( ! \( dot\( abs\( outgoingLight \), vec3\( 1\.0 \) \) < 1e8 \) \)/);
 });
+
+test('the tail turns on the published 10 in composite shaft, inside the boom and the tail', { skip: !three && 'three.js is not installed for node' }, async () => {
+  const { pivotShaft, PIVOT_R } = await import('../src/models/f22/details.js');
+  close(2 * PIVOT_R, 10 * IN, 1e-6, 'pivot shaft diameter (Machine Design, 1999)');
+  const { shaft } = pivotShaft(1, { half: () => 0.045 }), p = shaft.attributes.position, box = (lo, hi) => {
+    const b = new three.Box3(); for (let i = 0; i < p.count; i++) if (p.getZ(i) >= lo && p.getZ(i) <= hi) b.expandByPoint(new three.Vector3().fromBufferAttribute(p, i)); return b.getSize(new three.Vector3());
+  };
+  const cyl = box(1.4, 1.69), spar = box(2.05, 3.2);
+  close(cyl.x, 10 * IN, 0.003, 'cylinder across'); close(cyl.y, 10 * IN, 0.003, 'cylinder deep');
+  close(spar.x, 4 * IN, 0.004, 'spar about 4 in wide');
+  // the boom is deep enough for it, and the skin round the boom deeper still
+  const s = L.STAB.pivotS; assert.ok(L.upperB(s, 1.67) > L.STAB.y + PIVOT_R && -L.bD(s) < L.STAB.y - PIVOT_R, 'the shaft fits inside the aft body');
+});
+
+test('unit counts and materials follow the published sources', () => {
+  const src = (f) => readFileSync(new URL(`../src/models/f22/${f}.js`, import.meta.url), 'utf8');
+  const part = (f, name) => { const t = src(f), i = t.indexOf(name); assert.ok(i > 0, `${name} in ${f}`); return t.slice(i, t.indexOf('desc:', i)); };
+  assert.match(part('avionics', "P('Inertial navigation"), /LN-100[^]*count: 2/);                       // two laser-gyro units (Flight International, 1997)
+  assert.match(part('avionics', "P('Air-data"), /count: 6/);                                            // two probes and four sideslip plates
+  assert.match(part('systems', 'P(`Hydraulic pumps'), /count: 2/);                                      // two on each accessory drive, four in all
+  assert.match(part('systems', "P('Engine-bay fire extinguishers'"), /Halon 1301/);                     // (Machine Design, 1999)
+  assert.match(part('airframe', 'P(`Stabilator torque box'), /composite pivot shaft/);
+});
+
+test('stiffeners inside a skin stop where the opposite skin leaves them no room', { skip: !three && 'three.js is not installed for node' }, async () => {
+  const { skinBacking } = await import('../src/models/f22/tanks.js');
+  // a body edge like the tail booms': two skins 40 cm apart at z 0 closing to 1 cm at z 1, joined at their edge
+  const at = (x, z, up) => [x, up * (0.005 + 0.195 * (1 - z)), z], pos = [], n = 10;
+  const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const [x, X, z, Z] = [i / 5, (i + 1) / 5, j / n, (j + 1) / n]; quad(at(x, z, 1), at(x, Z, 1), at(X, Z, 1), at(X, z, 1)); quad(at(x, z, -1), at(X, z, -1), at(X, Z, -1), at(x, Z, -1)); }
+  for (let i = 0; i < n; i++) quad(at(i / 5, 1, 1), at(i / 5, 1, -1), at((i + 1) / 5, 1, -1), at((i + 1) / 5, 1, 1));
+  const g = new three.BufferGeometry(); g.setAttribute('position', new three.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+  let count = 0;
+  for (const m of skinBacking(g).slice(1)) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++, count++) assert.ok(Math.abs(p.getY(i)) < 0.0053 + 0.195 * (1 - p.getZ(i)), `rib outside the skin at z ${p.getZ(i).toFixed(2)}`); }
+  assert.ok(count > 500, 'the roomy part keeps its stiffeners');
+});

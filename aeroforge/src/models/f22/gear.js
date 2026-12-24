@@ -13,9 +13,9 @@ import { mesh } from '../../engine/assembly.js';
 import { roundSegments } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { merge, slab, hinge, toothedGrid, platePoly } from './util.js';
+import { merge, slab, hinge, toothedGrid, platePoly, ribbedPlate } from './util.js';
 import { turned } from '../../engine/kit.js';
-import { wheelKit, tyreGeo, uplock, proxSensor, switchPanel, arrestingHook } from './fittings.js';
+import { wheelKit, tyreGeo, uplock, proxSensor, switchPanel, arrestingHook, driveAdapter } from './fittings.js';
 import { along, kitGroup, plateXY, lug, clevis, pin, forging, union, torqueLink, braceLink, jackBarrel, rodEnd } from './hardware.js';
 
 const { X, lerp, smooth } = FR;
@@ -324,13 +324,14 @@ export function buildGear(ctx) {
     // "located in the nose wheel well on the forward left sidewall"; the manual adapter takes a drill or hand tool)
     {
       const sC = NW.front + 0.08, zC = -(NW.wall - 0.015);
-      const g = [FR.boxS(sC, -0.30, zC, 0.12, 0.10, 0.03), FR.boxS(sC + 0.12, -0.30, zC, 0.08, 0.08, 0.03)];
-      const k = [cylR(0.008, 0.008, 0.03).rotateX(Math.PI / 2).translate(X(sC), -0.28, zC + 0.03), cylR(0.015, 0.015, 0.03).rotateX(Math.PI / 2).translate(X(sC + 0.12), -0.30, zC + 0.03)];
       P('External canopy switch & manual drive adapter', {
         system: 'Crew systems', material: 'Switch box and 3/8 in square-drive adapter in the nose-wheel well', mass: 1,
         explode: [0.9, -0.5, -0.6],
         desc: 'On the forward left side wall of the nose-wheel well: the external canopy up / hold / down switch and the adapter where a ground crew can drive the canopy actuator by hand or with a power drill (T.O. 00-105E-9 rescue information; positions approximate).',
-      }, [mesh(merge(g), F.boxLight()), mesh(merge(k), F.steel())]);
+      }, kitGroup((k) => {
+        k.at(X(sC), -0.30, zC, [0, -Math.PI / 2, 0], () => switchPanel(k, 0.03, 0.1, 0.12, 1, 1));
+        k.at(X(sC + 0.12), -0.30, zC, [0, -Math.PI / 2, 0], () => driveAdapter(k));
+      }));
     }
     // trunnion fittings on the well's side walls
     P('Nose gear trunnion fittings', {
@@ -491,9 +492,9 @@ export function buildGear(ctx) {
     {
       const sw = MF.web.s, D0 = MF.web, wz = (y) => FR.wallZ(sw, y) - 0.03;
       const poly = [[0.95, D0.y0], [0.95, -0.78], [1.09, -0.62], [1.26, -0.45], [1.26, D0.y1], [wz(D0.y1), D0.y1], [wz(-0.6), -0.6], [wz(-0.8), -0.8], [wz(D0.y0), D0.y0]].map(([z, y]) => [side * z, y]);
-      const web = platePoly(sw + 0.025 - 0.0185, side > 0 ? poly : poly.slice().reverse(), 0.037, 0);
+      const web = ribbedPlate(sw + 0.025 - 0.0185, side > 0 ? poly : poly.slice().reverse(), { thick: 0.037, web: 0.009, pitch: 0.1, rim: 0.02, rib: 0.006, inset: 0 });
       const B = MF.beam;
-      const parts = [web, FR.boxS((B.s0 + B.s1) / 2, (B.y0 + B.y1) / 2, side * (B.z0 + B.z1) / 2, B.s1 - B.s0, B.y1 - B.y0, B.z1 - B.z0)];
+      const parts = [web];
       const bF = T.clone().addScaledVector(kAx, MF.bearing[0]), bA = T.clone().addScaledVector(kAx, MF.bearing[1]);
       parts.push(rodV(bF.clone().addScaledVector(kAx, -0.025), bF.clone().addScaledVector(kAx, 0.025), 0.075, 16));
       parts.push(rodV(bA.clone().addScaledVector(kAx, -0.03), bA.clone().addScaledVector(kAx, 0.03), 0.075, 16));
@@ -505,7 +506,24 @@ export function buildGear(ctx) {
         system: 'Structure', material: 'Titanium web, machined bearing housings and gear beam', mass: 70,
         explode: [0.2, -0.5, 0.5 * side],
         desc: 'The main-gear loads come into the titanium bulkhead at the wing\'s 36 % spar: a web across the front of the wheel well carries the forward trunnion bearing and the side brace\'s fitting, and a beam along the well\'s inboard wall, from that bulkhead to the engine-bay frame at the 49 % spar, carries the aft bearing and the retraction jack (arrangement estimated).',
-      }, mesh(merge(parts), F.tiDull()));
+      }, [mesh(merge(parts), F.tiDull()), kitGroup((k) => {
+        // the beam: caps, a pocketed web between its stiffeners, bolted end pads
+        const L = B.s1 - B.s0, H = B.y1 - B.y0, W = B.z1 - B.z0, n = 8;
+        k.at(X((B.s0 + B.s1) / 2), (B.y0 + B.y1) / 2, side * (B.z0 + B.z1) / 2, () => {
+          for (const q of [1, -1]) {
+            k.box('tiDull', L, 0.011, W, [0, q * (H / 2 - 0.0055), 0], null, 0.002);
+            k.box('tiDull', 0.012, H, W, [q * (L / 2 - 0.006), 0, 0], null, 0.002);
+            k.bolts('steel', [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [q * (L / 2 - 0.012), a * 0.026, b * 0.034]), 0.0045, q > 0 ? '-x' : 'x');
+          }
+          k.box('tiDull', L - 0.01, H - 0.01, 0.009, null, null, 0.001);
+          for (let i = 1; i < n; i++) k.box('tiDull', 0.007, H - 0.012, W - 0.012, [-L / 2 + (L * i) / n, 0, 0], null, 0.001);
+        });
+        // trunnion bearings: a bolted retaining cap and the liner on both faces of each housing
+        for (const [c, t] of [[bF, 0.025], [bA, 0.03]]) for (const q of [1, -1]) {
+          const a = c.clone().addScaledVector(kAx, q * t), up = Math.abs(kAx.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+          along(k, a, a.clone().addScaledVector(kAx, q * 0.1), up, () => { k.add('machined', turned([[-0.001, 0.071], [0.006, 0.071], [0.008, 0.068], [0.008, 0.05], [0.002, 0.048]], 56)); k.add('chrome', turned([[0.0005, 0.05], [0.0055, 0.049], [0.0055, 0.046], [0.0005, 0.045]], 56)); k.boltRing('steel', 10, 0.0595, 0.008, 0.0036); });
+        }
+      })]);
     }
     // side brace from the web to the leg; locked straight with the gear down, breaking downward at the knee as the leg
     // swings out and up

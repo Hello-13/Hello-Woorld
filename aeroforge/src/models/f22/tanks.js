@@ -65,7 +65,7 @@ function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r
   T.forEach((t, k) => {
     const n = fn[k]; if (Math.abs(n.getComponent(ax)) > 0.8) return;
     const q = [], rim = []; for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], da = P[a][K] - c, db = P[b][K] - c; if ((da < 0) !== (db < 0)) { q.push(at(a, b)); rim.push(!!free && free(a, b)); } }
-    if (q.length !== 2 || (keep && !keep(q[0]))) return;
+    if (q.length !== 2 || (keep && !keep(q[0], n, q[1]))) return;
     const d = q[1].clone().sub(q[0]); let L = d.length(); if (L < 1e-4) return; d.normalize();
     if (clear) {                                                                          // (stop short of the rim, whichever way it runs)
       rim[0] = rim[1] = false; let a = 0, b = L;
@@ -105,6 +105,28 @@ export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat
     const put = (p) => { const e = bin.get(key(p)); if (e) { e[0] = Math.min(e[0], p[n]); e[1] = Math.max(e[1], p[n]); } else bin.set(key(p), [p[n], p[n]]); };
     for (const [a, b, c] of T) { const m = Math.min(24, Math.ceil(Math.max(P[a].distanceTo(P[b]), P[b].distanceTo(P[c]), P[c].distanceTo(P[a])) / 0.08)); for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) put(P[a].clone().multiplyScalar(1 - (i + j) / m).addScaledVector(P[b], i / m).addScaledVector(P[c], j / m)); }
     keep = (p) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const e = bin.get(key(p, i, j)); if (!e || e[1] - e[0] < 0.09) return false; } return true; };
+  }
+  if (!thin && !room) {                                                                  // elsewhere they stop where the opposite skin comes within 5 cm (the body's side edges)
+    const D = 0.05, cell = new Map(), id = (x, y, z) => (Math.floor(x / D) + 512) * 1048576 + (Math.floor(y / D) + 512) * 1024 + Math.floor(z / D) + 512, p = V(0, 0, 0);
+    T.forEach(([a, b, c], k) => {
+      const m = Math.ceil(Math.max(P[a].distanceTo(P[b]), P[b].distanceTo(P[c]), P[c].distanceTo(P[a])) / 0.03);
+      for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) { p.copy(P[a]).multiplyScalar(1 - (i + j) / m).addScaledVector(P[b], i / m).addScaledVector(P[c], j / m); const h = id(p.x, p.y, p.z), e = cell.get(h); if (!e) cell.set(h, [k, p.x, p.y, p.z]); else e.push(k, p.x, p.y, p.z); }
+    });
+    // (n points inward, so a facing skin's outward normal lies along it; on the narrow strip that closes a thin edge
+    // it is the two skins either side of it that face away from each other)
+    const open = (q, n) => {
+      const near = [];
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let l = -1; l <= 1; l++) {
+        const e = cell.get(id(q.x + i * D, q.y + j * D, q.z + l * D)); if (!e) continue;
+        for (let u = 0; u < e.length; u += 4) {
+          if ((e[u + 1] - q.x) ** 2 + (e[u + 2] - q.y) ** 2 + (e[u + 3] - q.z) ** 2 > D * D) continue;
+          const m = W.fn[e[u]]; if (m.dot(n) > 0.3 || near.some((o) => o.dot(m) < -0.3)) return false;
+          if (near.every((o) => o.dot(m) < 0.98)) near.push(m);
+        }
+      }
+      return true;
+    };
+    keep = (q, n, q1) => open(q, n) && open(q1, n);
   }
   for (const ax of thin ? [2, 0] : [2, 1]) for (const c of grid(ax, thin && ax === 0 ? 0.6 : stringers)) bars(I, ax, c, { w: 0.02, h: hat, base: hat, S: hats, keep, free });
   if (!thin) for (const c of grid(0, ribs)) bars(I, 0, c, { w: 0.055, h: hat + 0.002, base: hat + 0.002, S: land, bolt, r: 0.0042, keep });

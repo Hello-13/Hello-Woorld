@@ -3,7 +3,7 @@
 // is representative of the class of hardware.
 
 import * as THREE from 'three';
-import { turned, screw } from '../../engine/kit.js';
+import { turned, screw, bolt } from '../../engine/kit.js';
 import { along, kitGroup, lug, plateXY, pin, union } from './hardware.js';
 
 const HP = Math.PI / 2, V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -234,6 +234,36 @@ export function rotary(k, r0, r1, l) {
   for (const x of [-0.2, -0.1, 0, 0.1, 0.2]) k.add('machined', turned([[t(x) - 0.002, r * 0.88], [t(x) - 0.002, r * 0.985], [t(x) + 0.002, r * 0.985], [t(x) + 0.002, r * 0.88]]));
   if (r > 0.018) { k.boltRing('steel', 8, r * 0.8, t(0.41), Math.min(0.003, r * 0.09)); k.boltRing('steel', 8, r * 0.8, t(-0.41), Math.min(0.003, r * 0.09), -1); }
   k.add('steel', turned([[t(0.5), r * 0.45], [t(0.5) + 0.002, r * 0.45], [t(0.5) + 0.002, 0]], 6));
+}
+/** Side frame of an avionics rack, L long about x and H high: a web machined through between its ribs, edge flanges and tie-down bolts; `out` is its outboard side. */
+export function rackSide(k, L, H, out) {
+  const n = 6, e = 0.022, r = 0.014, w = (L - e * (n + 1)) / n, hole = (cx, a, b) => {
+    const P = []; for (const [sx, sy, f] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= 5; i++) { const t = (f + i / 5) * HP; P.push([cx + sx * (a - r) + r * Math.cos(t), sy * (b - r) + r * Math.sin(t)]); }
+    return P;
+  };
+  k.add('alu', plateXY([[-L / 2, -H / 2], [L / 2, -H / 2], [L / 2, H / 2], [-L / 2, H / 2]], [...Array(n).keys()].map((i) => hole(-L / 2 + e + w / 2 + i * (w + e), w / 2, H / 2 - e)), 0.005, 0.0008));
+  for (const s of [1, -1]) k.box('alu', L, 0.005, 0.024, [0, s * (H / 2 - 0.0025), 0], null, 0.0008);
+  for (let i = 0; i <= n; i++) k.box('alu', 0.004, H - 0.01, 0.02, [-L / 2 + e / 2 + i * (w + e), 0, 0], null, 0.0008);
+  for (let i = 0; i < n; i++) k.at(-L / 2 + e + w / 2 + i * (w + e), -H / 2 + 0.005, out * 0.007, () => k.add('steel', bolt(0.0028)));
+}
+/** I-section post of height H between two shelves, on bolted feet. */
+export function rackPost(k, H) {
+  k.box('alu', 0.004, H, 0.03, null, null, 0.0006);
+  for (const s of [1, -1]) {
+    k.box('alu', 0.03, H, 0.004, [0, 0, s * 0.013], null, 0.0008);
+    k.box('alu', 0.056, 0.006, 0.034, [0, s * (H / 2 - 0.003), 0], null, 0.001);
+    for (const x of [1, -1]) k.at(x * 0.0215, s * (H / 2 - 0.006), 0, [s > 0 ? Math.PI : 0, 0, 0], () => k.add('steel', bolt(0.0026)));
+  }
+}
+/** Hand-drive adapter for the canopy: a bolted housing with a 3/8 in square socket, its dust cap hanging on a wire. Face toward +x. */
+export function driveAdapter(k) {
+  k.box('castMg', 0.026, 0.078, 0.078, [0.001, 0, 0], null, 0.005); k.box('machined', 0.004, 0.07, 0.07, [0.0155, 0, 0], null, 0.0015);
+  k.bolts('steel', [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [0.0175, a * 0.028, b * 0.028]), 0.0032, 'x');
+  k.add('machined', turned([[0.0175, 0.02], [0.034, 0.02], [0.037, 0.018], [0.037, 0.0085], [0.022, 0.0085], [0.022, 0]], 40));
+  for (let i = 0; i < 4; i++) k.at(0, 0, 0, [(i * Math.PI) / 2, 0, 0], () => k.box('steel', 0.013, 0.0032, 0.0126, [0.0292, 0.0064, 0], null, 0.0004));                  // the socket's four flats
+  k.at(0.0215, -0.052, 0.016, [0, 0, 0], () => k.add('red', turned([[-0.005, 0], [-0.005, 0.022], [0.006, 0.022], [0.008, 0.019], [0.008, 0]], 32)));
+  k.tube('steel', [[0.018, -0.028, 0.028], [0.026, -0.036, 0.034], [0.026, -0.046, 0.028], [0.0285, -0.052, 0.018]], 0.0008, 6);
+  k.box('label', 0.0005, 0.008, 0.04, [0.0178, 0.029, 0], null, 0.0001);
 }
 /** Structure under an avionics shelf: edge flanges, cross ribs and the module hold-downs along its front edge. L along x, W across. */
 export function shelfDetail(k, L, W, h = 0.02) {

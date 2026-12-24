@@ -66,6 +66,7 @@ export const F = {
   tiDull: () => std('f22.tiDull', { color: 0x9aa1a7, roughness: 0.45, metalness: 0.9 , side: THREE.DoubleSide }),
   alu: () => std('f22.alu', { color: 0xb4bbc2, roughness: 0.42, metalness: 0.85 , side: THREE.DoubleSide }),
   primer: () => std('f22.primer', { color: 0x9da88f, roughness: 0.6, metalness: 0.2 , side: THREE.DoubleSide }),
+  coated: () => std('f22.coated', { color: 0x6b7278, roughness: 0.62, metalness: 0.12 }),                                 // small exposed structure in the skin's grey
   composite: () => std('f22.composite', { color: 0x34383d, roughness: 0.55, metalness: 0.15 , side: THREE.DoubleSide }),
   bmi: () => std('f22.bmi', { color: 0x5a4b3c, roughness: 0.5, metalness: 0.2 , side: THREE.DoubleSide }),
   steel: () => std('f22.steel', { color: 0x8e959c, roughness: 0.35, metalness: 0.95 }),

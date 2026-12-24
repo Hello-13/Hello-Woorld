@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { mesh } from '../../engine/assembly.js';
 import { M } from '../../engine/materials.js';
 import { naca00 } from '../../engine/geometry.js';
-import { kitGroup, apertureBack, eyeBack, onSkin, shelfDetail } from './fittings.js';
+import { kitGroup, apertureBack, eyeBack, onSkin, shelfDetail, rackSide, rackPost } from './fittings.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab } from './util.js';
@@ -52,7 +52,7 @@ export function buildAvionics(ctx) {
     P(`Common integrated processor (CIP ${k})`, {
       system: 'Avionics', material: 'Liquid-cooled rack of standard electronic modules', mass: 60,
       explode: [1.9, 1.2, z * 2],
-      desc: `One of two Hughes common integrated processors (bay space for a third). Each runs the radar, electronic-warfare, CNI and fusion software on modules cooled by the PAO loop; sensor fusion merges every sensor's tracks into one picture before the pilot sees it.`,
+      desc: `One of two Hughes common integrated processors (bay space for a third). Each has 66 module slots, 19 of them still empty in CIP 1 and 22 in CIP 2 when production began (Machine Design, 1999), and runs the radar, electronic-warfare, CNI and fusion software on modules cooled by the PAO loop; sensor fusion merges every sensor's tracks into one picture before the pilot sees it.`,
     }, mesh(merge(g), F.box()));
   }
   {
@@ -62,8 +62,6 @@ export function buildAvionics(ctx) {
     g.push(box(sm, AV.shelfUp, 0, L, 0.02, 0.72));                                              // upper shelf (radar receiver, ALR-94, CIPs, INS)
     g.push(box(sm, AV.shelfLo, 0, L, 0.02, 0.84));                                              // lower shelf (radar power supply, CNI, VMS)
     for (const side of [1, -1]) {
-      g.push(box(sm, uTop + 0.14, side * 0.36, L - 0.04, 0.28, 0.012));                           // side frame
-      for (const s of AV.posts) g.push(box(s, (AV.shelfUp + AV.shelfLo) / 2, side * 0.3, 0.03, AV.shelfUp - AV.shelfLo - 0.02, 0.03));   // posts between the shelves
       // cold-plate rails let into the shelves' top faces, under the modules
       for (const dz of [0.06, 0.2]) c.push(FR.cylX(sm, AV.shelfUp - 0.002, side * dz, L, 0.012, 0.012, 6));
       c.push(FR.cylX(sm, AV.shelfLo - 0.002, side * AV.cni.z, L, 0.012, 0.012, 6));
@@ -74,6 +72,10 @@ export function buildAvionics(ctx) {
       desc: 'The forward avionics boxes plug into racks between the radar bulkhead and the cockpit; Flight called these single-piece machined racks the programme\'s most exacting machining job. Liquid coolant flows through the rails under each module, and there is room left for a third CIP.',
     }, [mesh(merge(g), F.alu()), mesh(merge(c), F.pao()), kitGroup((k) => {
       k.at(X(sm), AV.shelfUp, 0, () => shelfDetail(k, L, 0.72)); k.at(X(sm), AV.shelfLo, 0, () => shelfDetail(k, L, 0.84));
+      for (const q of [1, -1]) {
+        k.at(X(sm), uTop + 0.14, q * 0.36, () => rackSide(k, L - 0.04, 0.28, q));
+        for (const s of AV.posts) k.at(X(s), (AV.shelfUp + AV.shelfLo) / 2, q * 0.3, () => rackPost(k, AV.shelfUp - AV.shelfLo - 0.02));
+      }
       // coolant manifold up the back of the rack with a quick-disconnect at each rail
       for (const q of [1, -1]) { k.tube('pao', [[X(AV.s1) - 0.012, AV.shelfLo - 0.03, q * 0.33], [X(AV.s1) - 0.012, (AV.shelfUp + AV.shelfLo) / 2, q * 0.33], [X(AV.s1) - 0.012, AV.shelfUp + 0.03, q * 0.33]], 0.01, 14); for (const y of [AV.shelfLo, AV.shelfUp]) k.at(X(AV.s1) - 0.012, y - 0.012, q * 0.33, [0, q * Math.PI / 2, 0], () => k.box('machined', 0.05, 0.022, 0.024, null, null, 0.003)); }
     })]);
@@ -89,10 +91,10 @@ export function buildAvionics(ctx) {
     desc: 'The IFDL processor shares sensor tracks silently between F-22s in a flight using narrow, directional, hard-to-detect transmissions.',
   }, mesh(merge([box(SM(4.9), -0.22, 0.42, 0.4, 0.18, 0.12)]), F.box()));
   P('Inertial navigation & GPS', {
-    system: 'Avionics', material: 'Ring-laser-gyro inertial reference with embedded GPS', mass: 18,
+    system: 'Avionics', material: 'Two Litton LN-100 ring-laser-gyro inertial references with embedded GPS', mass: 18, count: 2,
     explode: [2.0, 1.75, 0],
-    desc: 'Measures the jet\'s attitude, velocity and position, corrected by GPS, for navigation, weapons and the flight controls.',
-  }, mesh(box(AV.ins.s, uTop + AV.ins.h / 2, 0, AV.ins.ls, AV.ins.h, AV.ins.w), F.box()));
+    desc: 'Measures the jet\'s attitude, velocity and position, corrected by GPS, for navigation, weapons and the flight controls. There are two; above about 30° angle of attack, where air data is unreliable, or if the probes fail, they also estimate angle of attack and sideslip (Flight International, 1997).',
+  }, mesh(merge([AV.ins.s, AV.ins.s2].map((s) => box(s, uTop + AV.ins.h / 2, 0, AV.ins.ls, AV.ins.h, AV.ins.w))), F.box()));
   P('AN/ALR-94 receiver processors', {
     system: 'Sensors', material: 'Wideband receivers and signal processors', mass: 40, count: 2,
     explode: [1.6, 0.4, 1.0],
@@ -201,7 +203,7 @@ export function buildAvionics(ctx) {
   {
     const g = [];
     for (const side of [1, -1]) {
-      for (const [s, dy] of [[SM(2.05), -0.05], [FR.M(2.55) + 0.12, 0.0]]) {              // (the aft pair on the chine, just behind the radome joint)
+      for (const [s, dy] of [[FR.M(2.55) + 0.12, 0.0]]) {              // (on the chine, just behind the radome joint)
         const y = FR.aYC(s) + dy;
         const z = Math.abs(FR.inBody([s, y, FR.aW(s)], 0.012)[2]);            // stalk root 1.2 cm inside the skin at that height
         // a stubby blade stalk and a short probe tube, painted grey like the skin
@@ -210,10 +212,20 @@ export function buildAvionics(ctx) {
       }
     }
     P('Air-data probes', {
-      system: 'Sensors', material: 'Heated multi-function pitot-static probes', mass: 6, count: 4,
+      system: 'Sensors', material: 'Heated angle-of-attack / pitot probes and flush sideslip plates', mass: 6, count: 6,
       explode: [1.6, 0, 0.45],
-      desc: 'Small L-shaped probes on the sides of the nose measure total and static pressure and flow angle for the flight controls and air-data computers; they are electrically heated against ice (count approximate).',
-    }, mesh(merge(g), F.adProbe()));
+      desc: 'Rosemount\'s low-observable air-data system: two heated probes on the sides of the nose sense angle of attack and total pressure, and four flush sideslip plates round the nose compare the pressure from side to side, for the flight controls (Flight International, 1997; plate positions approximate).',
+    }, [mesh(merge(g), F.adProbe()), kitGroup((k) => {
+      for (const side of [1, -1]) for (const up of [1, -1]) {
+        const s = 2.62, z = side * 0.4, p = V(X(s), up > 0 ? FR.topAt(s, 0.4) : FR.bottomAt(s, 0.4), z);
+        onSkin(k, p, up > 0 ? topNormal(s, z) : botNormal(s, z), () => {
+          k.add('adProbe', new THREE.CylinderGeometry(0.03, 0.031, 0.006, 48), [0, 0.0005, 0]); k.add('steel', new THREE.CylinderGeometry(0.011, 0.011, 0.0066, 32), [0, 0.0007, 0]);
+          for (let i = 0; i < 5; i++) { const a = i ? (i / 4) * Math.PI * 2 : 0, q = i ? 0.0055 : 0; k.add('black', new THREE.CylinderGeometry(0.0013, 0.0013, 0.007, 12), [q * Math.cos(a), 0.0008, q * Math.sin(a)]); }
+          for (let i = 0; i < 4; i++) { const a = (i / 4 + 0.125) * Math.PI * 2; k.at(0.0235 * Math.cos(a), 0.0036, 0.0235 * Math.sin(a), () => k.add('steel', new THREE.CylinderGeometry(0.0026, 0.0026, 0.0006, 16))); }
+          k.box('boxLight', 0.05, 0.03, 0.05, [0, -0.022, 0], null, 0.004); k.tube('pipe', [[0, -0.035, 0], [0.02, -0.06, 0], [0.07, -0.07, 0]], 0.004, 8);
+        });
+      }
+    })]);
   }
 
   // ================================================================== CNI apertures (communications)

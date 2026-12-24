@@ -12,7 +12,7 @@ import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
 import { kitGroup, along, flapBack, engineControl, bleedPlenum } from './fittings.js';
-import { raw, engineMounts, centrifugalPump, ductHoops, wallRibs } from './details.js';
+import { raw, engineMounts, accessoryDrive, towerHousing, centrifugalPump, ductHoops, wallRibs } from './details.js';
 import { ductLiner, ductFinish, lipNose } from './inlet.js';
 
 const { X, lerp, EM } = FR;
@@ -417,14 +417,13 @@ export function buildPropulsion(ctx) {
       const G0 = 12.2, G1 = 12.7, gy = -0.79, gm = (G0 + G1) / 2;
       const g = [];
       g.push(new THREE.BoxGeometry(G1 - G0, 0.11, 0.34).translate(X(gm), gy, zc));
-      g.push(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 12).translate(X(12.36), gy + 0.11, zc));             // tower-shaft housing up into the case
       for (const s of [12.3, 12.58]) g.push(new THREE.CylinderGeometry(0.042, 0.042, 0.05, 12).rotateX(Math.PI / 2).translate(X(s), gy, zc - side * 0.19));   // drive pads on the inboard face
       g.push(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 14).rotateZ(Math.PI / 2).translate(X(G0 - 0.02), gy - 0.02, zc));   // PTO pad on the front face
       P(`F119 accessory gearbox (${R})`, {
         system: 'Propulsion', material: 'Aluminium / magnesium gear case, steel gears, mounted under the fan case', mass: 55,
         explode: [0.2, -0.95, 0.55 * side],
         desc: 'The engine-mounted gearbox takes power off the HP spool through a radial tower shaft and drives the engine\'s own fuel, augmentor and lube pumps; a power take-off pad on its front face drives the shaft forward to the airframe gearbox.',
-      }, mesh(merge(g), F.boxLight()));
+      }, [mesh(merge(g), F.boxLight()), kitGroup((k) => { k.at(X(12.36), gy + 0.05, zc, () => towerHousing(k, 0.12)); k.at(X(gm), gy - 0.055, zc, () => { for (let i = -4; i <= 4; i++) if (i) k.box('castMg', 0.006, 0.012, 0.25, [i * 0.05, -0.004, 0], null, 0.0015); k.box('machined', 0.07, 0.01, 0.13, [0, -0.004, 0], null, 0.002); k.bolts('steel', [1, -1].flatMap((a) => [-1, 0, 1].map((b) => [a * 0.028, -0.009, b * 0.054])), 0.0026, 'y'); }); })]);
       // power take-off shaft forward to the AMAD, with flexible diaphragm couplings at both ends
       const pA = new THREE.Vector3(X(G0 - 0.04), gy - 0.02, zc), pB = new THREE.Vector3(X(AM.s1 + 0.02), ay - 0.01, az);
       const sh = [FR.pipe([[G0 - 0.04, pA.y, pA.z], [(G0 + AM.s1) / 2, (pA.y + pB.y) / 2, (pA.z + pB.z) / 2], [AM.s1 + 0.02, pB.y, pB.z]], 0.026, 10, 4)];
@@ -434,9 +433,6 @@ export function buildPropulsion(ctx) {
         explode: [0.45, -1.35, 0.95 * side],
         desc: 'A short, fast-turning shaft carries engine power out of the engine to the airframe-mounted accessory drive just ahead of it; its flexible couplings let the engine grow and move on its mounts without loading the gearboxes. During a start, power flows the other way along it to spin the engine up.',
       }, mesh(merge(sh), F.steel()));
-      const am = [new THREE.BoxGeometry(AM.s1 - AM.s0, AM.h, AM.w).translate(X((AM.s0 + AM.s1) / 2), ay, az)];
-      for (const s of [AM.s0 + 0.03, AM.s1 - 0.03]) am.push(new THREE.BoxGeometry(0.05, AM.h + 0.03, AM.w + 0.03).translate(X(s), ay, az));   // mounting faces
-      am.push(FR.cylX((AM.s0 + AM.s1) / 2, ay + AM.h / 2 + 0.03, az, 0.1, 0.03, 0.03, 10));                      // oil filler / breather
       // air turbine starter on the aft face, inboard, its exhaust down to the screens in the belly
       const st = [FR.cylX(AM.s1 + 0.11, ay - 0.01, az - side * 0.15, 0.22, 0.07, 0.065, 14)];
       st.push(FR.pipe([[AM.s1 + 0.2, ay - 0.04, az - side * 0.15], [AM.s1 + 0.27, ay - 0.08, az - side * 0.15], [AM.s1 + 0.3, -FR.bD(AM.s1 + 0.3) + 0.03, az - side * 0.15]], 0.045, 10, 6));
@@ -444,7 +440,7 @@ export function buildPropulsion(ctx) {
         system: 'Propulsion', material: 'AMAD: aluminium gear case, steel gears, own lube system; air turbine starter on its aft face', mass: 45,
         explode: [0.3, -0.55, 1.55 * side],
         desc: 'The AMAD is the airframe gearbox under the front of the engine: it turns this side\'s 270 V DC generator (forward face) and the engine-driven hydraulic pumps (aft face), and its air turbine starter, blown by the APU, spins the engine for a start; the T.O. shows its cooling screens and the starter\'s exhaust screens in the belly. If one fails, that side loses hydraulic and electrical power; every F-22 AMAD is validated on a single depot test stand at Hill AFB.',
-      }, [mesh(merge(am), F.boxLight()), mesh(merge(st), F.tiDull())]);
+      }, [mesh(merge(st), F.tiDull()), kitGroup((k) => k.at(X((AM.s0 + AM.s1) / 2), ay, az, () => accessoryDrive(k, side, AM.s1 - AM.s0, FR.ROUTE.pumpZ.map((z) => z - AM.z))))]);
 
       const f = [];
       // on the gearbox's front face, either side of the PTO pad

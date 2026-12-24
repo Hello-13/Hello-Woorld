@@ -18,7 +18,7 @@ import { F } from './materials.js';
 import * as FR from './frame.js';
 import { tankBody } from './tanks.js';
 import { kitGroup, receptacle } from './fittings.js';
-import { raw, apuDucts, doorFittings, sphereAccumulator, pistonAccumulator, outflowValve, twinPad } from './details.js';
+import { raw, apuDucts, doorFittings, sphereAccumulator, pistonAccumulator, outflowValve, twinPad, powerModule, bleedValve, gasBottle, fireBottle } from './details.js';
 import { merge, slab, hinge, mirror, toothedGrid, rectTube } from './util.js';
 
 const { X, mono, lerp, smooth, WM } = FR;
@@ -541,7 +541,7 @@ export function buildSystems(ctx) {
     P(`Hydraulic pumps (${R} AMAD)`, {
       system: 'Hydraulics', material: 'Eaton PV3-115 variable-displacement piston pumps', mass: 32, count: 2,
       explode: [-0.1, -1.0, 1.0 * side],
-      desc: `Engine-driven pumps on the aft face of the ${R} accessory drive pressurise ${side > 0 ? 'system A' : 'system B'} at 4,000 psi (27.6 MPa) — higher than the usual 3,000 psi, so actuators and lines can be smaller and lighter. Eaton's PV3-115 was qualified for this duty with an 8,000-hour design life; the number of pumps per AMAD is not published (two are drawn). The T.O. lists about 35 US gal of hydraulic fluid in the jet.`,
+      desc: `Engine-driven pumps on the aft face of the ${R} accessory drive pressurise ${side > 0 ? 'system A' : 'system B'} at 4,000 psi (27.6 MPa) — higher than the usual 3,000 psi, so actuators and lines can be smaller and lighter. Eaton's PV3-115 was qualified for this duty with an 8,000-hour design life; the jet has four, each good for 72 US gal (270 L) a minute (Flight International, 1997), drawn two to a side. The T.O. lists about 35 US gal of hydraulic fluid in the jet.`,
     }, [mesh(merge(g), F.hyd()), kitGroup((k) => k.at(X(AM.s1 + 0.01), AM.y + 0.005, z * (RT.pumpZ[0] + RT.pumpZ[1]) / 2, () => twinPad(k, 0.02, 0.06, RT.pumpZ[1] - RT.pumpZ[0])))]);
     const W = RT.wellWall;
     P(`Hydraulic reservoir (system ${S})`, {
@@ -668,12 +668,11 @@ export function buildSystems(ctx) {
     const g = [];   // compressor / combustor / turbine
     g.push(FR.boxS(A.s0 + 0.04, ay - 0.02, az + 0.07, 0.1, 0.2, 0.17));                                                   // gearbox and starter-generator pad
     // turbine power module on the gearbox (runs on SES air and fuel to start the APU and power the jet in an emergency)
-    g.push(FR.cylX(A.s0 + 0.03, ay + 0.1, az + 0.17, 0.12, 0.055, 0.05, 12));
     P('Auxiliary power unit (APU)', {
       system: 'Electrical', material: 'Honeywell (AlliedSignal) G250 gas turbine, 335 kW (450 hp), with turbine power module', mass: 70,
       explode: [0.2, 0.9, -1.3],
-      desc: 'A 335 kW (450 hp) gas turbine in the left wing root, between its inlet and exhaust doors in the upper surface (T.O. 00-105E-9), that gives the F-22 autonomous ground starts and can restart the engines at subsonic speed up to 41,000 ft. A turbine power module on its gearbox, run on air and fuel from the stored-energy system, starts it; the T.O. lists about 5 US gal of fuel in the APU system (envelope ≈ 0.6 × 0.3 m, estimate).',
-    }, [mesh(merge(g), F.boxLight()), ((c) => { const h = new THREE.Group(); h.position.set(X(ax), ay, az); for (const m of c) h.add(m); return h; })(apu(A.s1 - A.s0))]);
+      desc: 'A 335 kW (450 hp) gas turbine in the left wing root, between its inlet and exhaust doors in the upper surface (T.O. 00-105E-9), that gives the F-22 autonomous ground starts and can restart the engines at subsonic speed up to 41,000 ft. A turbine power module on its gearbox, run on air and fuel from the stored-energy system, starts it, and it drives its own 27 kW generator and a 100 L/min hydraulic pump (Flight International, 1997). The T.O. lists about 5 US gal of fuel in the APU system (envelope ≈ 0.6 × 0.3 m, estimate).',
+    }, [mesh(merge(g), F.boxLight()), kitGroup((k) => k.at(X(A.s0 + 0.03), ay + 0.1, az + 0.17, () => powerModule(k))), ((c) => { const h = new THREE.Group(); h.position.set(X(ax), ay, az); for (const m of c) h.add(m); return h; })(apu(A.s1 - A.s0))]);
     // inlet duct from the upper inlet door down and aft to the compressor; exhaust up from the turbine to its door;
     // the turbine power module's exhaust down to the left lower wing root ("SES exhaust", T.O.)
     const [i0, i1] = A.inlet, [e0, e1] = A.exhaust;
@@ -700,9 +699,9 @@ export function buildSystems(ctx) {
     // module on the APU's gearbox
     const SE = FR.SES, b = [], l = [];
     const yb = (sv) => FR.topAt(sv, 0.13) - 0.1;
-    for (const zz of [0.13, -0.13]) b.push(new THREE.CapsuleGeometry(0.065, (SE.s1 - SE.s0) - 0.2, 4, 14).rotateZ(Math.PI / 2).translate(X((SE.s0 + SE.s1) / 2 + 0.03), yb(SE.s1), zz));
-    b.push(new THREE.CapsuleGeometry(0.05, 0.16, 4, 12).rotateZ(Math.PI / 2).translate(X(SE.s0 - 0.17), yb(SE.s0) + 0.01, -0.13));          // SES fuel bottle
-    b.push(FR.boxS(SE.s0 - 0.17, yb(SE.s0) + 0.01, 0.13, 0.12, 0.08, 0.08));                                                                // start / control valve
+    for (const zz of [0.13, -0.13]) b.push([V(X((SE.s0 + SE.s1) / 2 + 0.03), yb(SE.s1), zz), SE.s1 - SE.s0 - 0.07, 0.065]);
+    b.push([V(X(SE.s0 - 0.17), yb(SE.s0) + 0.01, -0.13), 0.26, 0.05]);          // SES fuel bottle
+    const cv = FR.boxS(SE.s0 - 0.17, yb(SE.s0) + 0.01, 0.13, 0.12, 0.08, 0.08);                                                                // start / control valve
     // along the spine corridor 3.5 cm under the upper skin (z −0.2 / −0.245), then out over the left duct to the APU
     const run = (zz, y0) => [[SE.s0 - 0.1, y0, zz], [11.9, FR.topAt(11.9, -zz) - 0.035, zz], [11.2, FR.topAt(11.2, -zz) - 0.035, zz], [10.75, FR.topAt(10.75, -zz) - 0.035, zz], [10.55, FR.topAt(10.55, 1.0) - 0.035, -1.0 + zz + 0.2], [A.s0 + 0.1, FR.topAt(A.s0 + 0.1, 1.45) - 0.05, -1.45 + zz + 0.2], [A.s0 + 0.04, ay + 0.15, az + 0.17 + zz + 0.2]];
     l.push(FR.pipe(inside(run(-0.2, yb(SE.s0) + 0.01).map((p, k) => (k === 0 ? [SE.s0 - 0.26, p[1], -0.13] : p)), 0.03), 0.012, 6, 50));
@@ -712,7 +711,7 @@ export function buildSystems(ctx) {
       system: 'Electrical', material: 'High-pressure air bottles and a fuel bottle, start / control valve, lines to the turbine power module', mass: 30,
       explode: [-0.6, 1.4, 0],
       desc: 'Two high-pressure air bottles and a fuel bottle under the large upper panel between the engines (T.O. 00-105E-9, panel #4336) feed the turbine power module on the APU gearbox, which starts the APU and gives the jet a self-start capability; the same air works the APU doors and lowers the landing gear in an emergency. In flight the 75 kW stored-energy system has to come on line within 5 s at any altitude, airspeed and attitude to keep the flight controls, hydraulics and computers alive if both engines fail.',
-    }, [mesh(merge(b), F.orange()), mesh(merge(l), F.pipe())]);
+    }, [mesh(cv, F.boxLight()), mesh(merge(l), F.pipe()), kitGroup((k) => { for (const [p, L, R] of b) k.at(p.x, p.y, p.z, () => gasBottle(k, L, R, 'orange')); })]);
     // (on the left, outboard of the fuel dump line that runs aft along the keel web)
     const zc = -0.2;
     const c = [FR.boxS(SE.s1 + 0.1, yb(SE.s1), zc, 0.18, 0.1, 0.12), FR.cylX(SE.s1 + 0.23, yb(SE.s1), zc, 0.08, 0.04, 0.04, 12)];
@@ -804,10 +803,8 @@ export function buildSystems(ctx) {
         // (down under the duct's floor where it comes down behind the inlet, over the other through-runs, which drop
         // further at the slot, then up inboard of the duct and in over the nose lanes)
         [7.02, -0.545, z * 1.07], [6.95, -0.585, z * 1.02], [RT.nose.slot + 0.018, -0.595, z * 0.9], [RT.nose.slot + 0.015, -0.595, z * 0.7], [RT.nose.slot + 0.01, -0.55, z * 0.6], [RT.nose.slot + 0.003, RT.nose.bleedY, z * 0.56], [E.s1 - 0.02, -0.5, z * 0.4], [E.hx[0] + 0.15, E.hx[1] + 0.06, z * E.hx[2]]], 0.03, 8, 120));
-      vb.push(new THREE.CylinderGeometry(0.05, 0.05, 0.15, 14).rotateZ(Math.PI / 2).translate(X(12.45), -0.73, z * 0.245));      // shut-off valve
-      vb.push(FR.boxS(12.45, -0.665, z * 0.245, 0.07, 0.06, 0.06));
-      vb.push(new THREE.CylinderGeometry(0.045, 0.045, 0.13, 14).rotateZ(Math.PI / 2).translate(X(12.05), -0.75, z * 0.235));     // pressure-regulating valve
-      vb.push(FR.boxS(12.05, -0.69, z * 0.235, 0.06, 0.06, 0.06));
+      vb.push([V(X(12.45), -0.73, z * 0.245), 0.044, 0.15, false]);                                                               // shut-off valve
+      vb.push([V(X(12.05), -0.75, z * 0.235), 0.04, 0.13, true]);                                                                 // pressure-regulating valve
     }
     // conditioned air to the OBOGS concentrator, tapped after the air-cycle machine, up beside the nose well
     {
@@ -826,7 +823,7 @@ export function buildSystems(ctx) {
       system: 'Environmental control', material: 'Electrically controlled, pneumatically actuated butterfly valves', mass: 12, count: 4,
       explode: [-0.2, -1.5, 0],
       desc: 'At each engine a shut-off valve can isolate the bleed in a fire or a duct leak, and a pressure-regulating valve just forward of it drops the pressure to what the ECS can use (valve positions approximate).',
-    }, mesh(merge(vb), F.steel()));
+    }, kitGroup((k) => { for (const [p, r, l, reg] of vb) k.at(p.x, p.y, p.z, () => bleedValve(k, r, l, reg, Math.sign(p.z))); }));
     P('ECS heat exchangers', {
       system: 'Environmental control', material: 'Aluminium plate-fin cores, fuel- and ram-air cooled', mass: 45, count: 2,
       explode: [0.4, -1.3, -0.4],
@@ -880,16 +877,14 @@ export function buildSystems(ctx) {
     // bay's inboard top (inside the bay, under the spine) with spray tubes over the engine, and continuous detector
     // loops along the top and bottom of each bay, 62 cm off the engine's axis (the bay's wall, FR.ENG_Z / ENG_Y, is
     // ≈ 66 cm off it; the A-1 feed cells fill the space outside it)
-    const g = [];
     const sB = SM(13.45);
-    for (const z of [0.11, -0.11]) g.push(new THREE.SphereGeometry(0.08, 14, 10).translate(X(sB), 0.36, z));
     const l = [];
     const EY = FR.ENG_Y, rL = 0.62;
     for (const side of [1, -1]) {
       const ez = FR.ENG_Z * side;
       // (the main runs along the keel side, under the oil tank and its lube lines on the engine's inboard top; the
       // spray tubes branch off behind them, over the turbine and augmentor cases)
-      l.push(FR.pipe([[sB, 0.36, side * 0.18], [sB + 0.15, 0.34, side * 0.13], [13.0, 0.33, side * 0.12], [14.205, 0.305, side * 0.12]], 0.01, 5, 24));
+      l.push(FR.pipe([[sB, 0.36, side * 0.212], [sB + 0.045, 0.36, side * 0.21], [sB + 0.15, 0.34, side * 0.13], [13.0, 0.33, side * 0.12], [14.205, 0.305, side * 0.12]], 0.01, 5, 24));
       l.push(FR.pipe([[13.65, 0.315, side * 0.12], [13.69, 0.4, side * 0.35], [13.72, 0.43, side * 0.5]], 0.008, 5, 8));
       l.push(FR.pipe([[14.2, 0.305, side * 0.12], [14.24, 0.38, side * 0.33], [14.26, 0.405, side * 0.44]], 0.008, 5, 8));
     }
@@ -913,22 +908,22 @@ export function buildSystems(ctx) {
     P('Engine-bay fire detector loops', {
       system: 'Environmental control', material: 'Continuous-element fire / overheat sensing loops on clips', mass: 4, xrayWeight: 0.7,
       explode: [-0.5, 2.05, 0],
-      desc: 'Sensing elements run along the top and bottom of each engine bay: their resistance changes with temperature, so a fire or a hot-air leak anywhere along them raises a warning in the cockpit. Kidde-Graviner, a fire-protection specialist, is on the F-22 supplier list (routing approximate).',
+      desc: 'Sensing elements run along the top and bottom of each engine bay: their resistance changes with temperature, so a fire or a hot-air leak anywhere along them raises a warning in the cockpit. Infrared and ultraviolet sensors watch for flame as well (Machine Design, 1999). Kidde-Graviner, a fire-protection specialist, is on the F-22 supplier list (routing approximate).',
     }, mesh(merge(dl), F.wireOrange()));
     P('Engine-bay fire extinguishers', {
-      system: 'Environmental control', material: 'Pressurised extinguishing-agent bottles and spray tubes', mass: 22, count: 2,
+      system: 'Environmental control', material: 'Pressurised Halon 1301 bottles and spray tubes', mass: 22, count: 2,
       explode: [-0.3, 1.55, 0],
-      desc: 'When the detector loops warn of a fire, the pilot shuts off that engine\'s fuel and fires one or both bottles, which flood the bay through spray tubes (agent and positions approximate).',
-    }, [mesh(merge(g), F.red()), mesh(merge(l), F.pipe())]);
+      desc: 'When the detector loops warn of a fire, the pilot shuts off that engine\'s fuel and fires one or both bottles, which flood the bay through spray tubes. The agent is Halon 1301, the only ozone-depleting chemical on the F-22; the jet was given room for 2.5 times its volume so a replacement can be fitted (Machine Design, 1999; positions approximate).',
+    }, [mesh(merge(l), F.pipe()), kitGroup((k) => { for (const z of [1, -1]) k.at(X(sB), 0.36, z * 0.11, () => fireBottle(k, 0.078, z)); })]);
     // dry-bay fire suppression: canisters in the gun bay (right) and the APU bay (left) beside the fuel cells (in the
     // APU bay ahead of and outboard of the APU's inlet duct, under the upper skin)
     const d = [];
-    for (const [s, z, y] of [[9.1, 1.78, -0.26], [10.03, 1.82, -0.24], [9.6, -1.6, FR.topAt(9.6, 1.6) - 0.037], [10.0, -1.95, FR.topAt(10.0, 1.95) - 0.037]]) d.push(new THREE.CapsuleGeometry(0.035, 0.1, 4, 8).rotateZ(Math.PI / 2).translate(X(s), y, z));
+    for (const [s, z, y] of [[9.1, 1.78, -0.26], [10.03, 1.82, -0.24], [9.6, -1.6, FR.topAt(9.6, 1.6) - 0.037], [10.0, -1.95, FR.topAt(10.0, 1.95) - 0.037]]) d.push(V(X(s), y, z));
     P('Dry-bay fire suppression', {
       system: 'Environmental control', material: 'Fast-acting suppressant canisters with optical fire detectors', mass: 10, count: 4,
       explode: [0, 1.75, 0.5],
       desc: 'Small canisters in the dry bays beside the fuel cells — the gun bay and the APU bay in the wing roots — fire within milliseconds of an optical sensor seeing a flash from a hit, smothering a fire before it can grow (positions approximate).',
-    }, mesh(merge(d), F.orange()));
+    }, kitGroup((k) => { for (const p of d) k.at(p.x, p.y, p.z, () => gasBottle(k, 0.17, 0.035, 'orange', { eye: true })); }));
   }
   return { tanks };
 }

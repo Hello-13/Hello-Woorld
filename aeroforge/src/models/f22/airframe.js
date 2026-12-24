@@ -8,7 +8,7 @@ import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { aftBoom, raw, doorFittings } from './details.js';
+import { aftBoom, raw, doorFittings, pivotShaft, stabActuator } from './details.js';
 import { kitGroup } from './hardware.js';
 import { sparPosts, ribEdges, hingeFace } from './fittings.js';
 import { merge, rectTube, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
@@ -311,7 +311,7 @@ export function buildAirframe(ctx) {
   P('Mid-fuselage upper skin', {
     system: 'Skin & fairings', skin: true, material: 'Bismaleimide (BMI) composite panels, RAM coated',
     mass: 260, explode: [0, 1.5, 0],
-    desc: 'The broad upper deck over the inlet ducts and fuselage tanks, blending into the wing glove. Thermoset composites make up about a quarter of the F-22\'s structural weight.',
+    desc: 'The broad upper deck over the inlet ducts and fuselage tanks, blending into the wing glove. Composites make up 24 % of the F-22\'s structural weight, and titanium 42 % (Machine Design, 1999).',
   }, mesh(FR.gridSurface(rM, { closed: true, keep: keepB(stM, true) }), F.skin()));
   // round the main-gear doors' outline the skin's rectangular cut-out is filled by a patch on the outer mould line, so the
   // opening is the doors' saw-toothed outline exactly: on the trunk side and belly (fore and aft of the outline, from the
@@ -653,7 +653,8 @@ export function buildAirframe(ctx) {
   for (const side of [1, -1]) {
     const BZ = 1.55;
     // the box section tapers in depth aft, staying inside the boom skin as it thins toward the stabilator
-    const boomTop = (s) => Math.min(0.3, FR.upperB(s, BZ + 0.12) - 0.035), boomBot = (s) => Math.max(-0.2, -FR.bD(s) + 0.05);
+    // (deeper aft of its forward half, round the stabilator's 10 in pivot shaft and the actuator that cranks it)
+    const boomTop = (s) => Math.min(0.3, FR.upperB(s, BZ + 0.12) - 0.035 + 0.017 * FR.smooth(15.6, 16.2, s)), boomBot = (s) => Math.max(-0.2 - 0.105 * FR.smooth(15.3, 15.7, s) * (1 - FR.smooth(16.75, 17.3, s)), -FR.bD(s) + 0.05);
     const B = aftBoom(side, { s0: 12.1, s1: 17.33, z: BZ, w: 0.2, top: boomTop, bot: boomBot });
     P(side > 0 ? 'Aft boom (right)' : 'Aft boom (left)', {
       system: 'Structure', material: 'Ti-6Al-4V isogrid panels electron-beam welded to machined frames (90+ pieces per ship set)', mass: 310,
@@ -806,9 +807,9 @@ export function buildAirframe(ctx) {
       desc: 'Ribs across the spars hold the airfoil shape, carry the skin loads into the spars and divide the integral wing tank into bays (rib count approximate). The root rib closes the wing at the side of the body.',
     }, mesh(sideG(FR.warpWing(merge(ribs))), F.alu()));
     P(`Wing root attach fittings (${R})`, {
-      system: 'Structure', material: 'Titanium lugs and high-strength steel shear pins', mass: 110,
+      system: 'Structure', material: 'Hot-isostatically-pressed titanium castings, high-strength steel shear pins', mass: 110,
       explode: [0, -0.15, 1.7 * side],
-      desc: 'Each spar ends in a lug at the side of the body, pinned to the fuselage bulkhead or frame it lines up with, so wing bending passes straight into the fuselage carry-through structure (lug detail approximate).',
+      desc: 'Each spar ends in a lug at the side of the body, pinned to the fuselage bulkhead or frame it lines up with, so wing bending passes straight into the fuselage carry-through structure. The big forward and aft side-of-body fittings, two per wing, are titanium castings squeezed at more than 10,000 psi to close any pores (Machine Design, 1999; lug detail approximate).',
     }, mesh(sideG(merge(fits)), F.steel()));
 
     // wing control actuators: LEF power drive unit, torque tube and rotary actuators; trailing-edge actuators
@@ -893,7 +894,7 @@ export function buildAirframe(ctx) {
     const testTE = V(X(18.0), FR.STAB.y, side * 2.6);
     const h = hinge(mesh(mergeGeometries(geo), F.wing()), p0, p1, testTE, V(0, -1, 0));
     const stab = P(`Stabilator (${R})`, {
-      system: 'Flight controls', material: 'Composite skins on a titanium torque box', mass: 290,
+      system: 'Flight controls', material: 'Composite skins over titanium spars and a composite pivot shaft', mass: 290,
       explode: [-2.3, -0.2, 1.9 * side], callout: false,
       desc: 'All-moving horizontal tail (8.84 m span over both sides) for pitch control. Its leading edge repeats the wing\'s 42°, and the aft-most point of the whole aircraft is the corner of its notched trailing edge. On the jet the inboard leading edge tucks under the flaperon; the model cuts it back to run just behind the wing (the real travel limits are not published). The two sides also move differentially to help roll at high angle of attack.',
     }, h.pivot);
@@ -906,30 +907,22 @@ export function buildAirframe(ctx) {
     const SW = [0.15, 0.42, 0.7];
     for (const f of SW) g.push(sparWeb(secs, f, 0.016, 0.88, naca00), sparCaps(secs, f, 0.05, 0.006, 0.88), ...sparPosts(secs, f, { pitch: 0.12, d: 0.014, thick: 0.014, scale: 0.86, naca: naca00 }));
     for (const sec of secs) g.push(ribPlate(sec, 0.12, 0.75, 0.012, 0.86, naca00, [0.15, 0.42, 0.7]), ...ribEdges(sec, 0.12, 0.75, { naca: naca00, scale: 0.86, posts: 0 }));
-    // the spindle's bearing journals, retaining nut and crank splines inside the boom
-    for (const [z0, l, r] of [[0.52, 0.05, 0.078], [0.2, 0.05, 0.078], [0.62, 0.03, 0.07]]) g.push(new THREE.CylinderGeometry(r, r, l, 48).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ - z0));
-    // the spindle: 12 cm across in its bearings inside the boom; from just inboard of the stabilator's root it carries
-    // on across the root gap and into the torque box as a 5 cm tube, thinner than the stabilator is thick there, so
-    // nothing shows through the skin
-    g.push(new THREE.CylinderGeometry(0.062, 0.062, 0.5, 48).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ - 0.37));
-    g.push(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 32).rotateX(Math.PI / 2).translate(X(FR.STAB.pivotS), FR.STAB.y, FR.STAB.rootZ + 0.18));
     const boxGeo = merge(g);
-    const hb = hinge(mesh(side > 0 ? boxGeo : mirror(boxGeo), F.ti()), p0, p1, testTE, V(0, -1, 0));
+    // the pivot shaft, just thinner outside the boom than the stabilator is deep there, so nothing shows through its skin
+    const half = (z) => { const q = FR.stabSection(z), at = (x) => naca00(Math.min(0.95, Math.max(0.02, (q.le[0] - x) / q.chord)), q.t) * q.chord, x = X(FR.STAB.pivotS) - 0.035; return Math.min(at(x - 0.05), at(x + 0.05)) * 0.84; };
+    const PS = pivotShaft(side, { half });
+    const hb = hinge([mesh(side > 0 ? boxGeo : mirror(boxGeo), F.ti()), raw(PS.shaft, F.composite()), raw(PS.sleeve, F.coated()), PS.kit], p0, p1, testTE, V(0, -1, 0));
     P(`Stabilator torque box & spindle (${R})`, {
-      system: 'Structure', material: 'Titanium spindle and spars', mass: 110, explode: [-2.3, -0.2, 1.4 * side],
-      desc: 'The whole stabilator turns on a single titanium spindle carried in bearings in the aft boom (pivot station approximate); spars and ribs inside spread the load into the composite skins.',
+      system: 'Structure', material: 'Fibre-placed composite pivot shaft, titanium spars', mass: 110, explode: [-2.3, -0.2, 1.4 * side],
+      desc: 'The whole stabilator turns on one composite pivot shaft: a 10 in (25 cm) cylinder in the aft boom\'s bearings that blends into a rectangular spar about 4 in (10 cm) wide inside the tail. More than 400 layers of carbon tape are laid by a computer-controlled fibre-placement machine; it replaced a forged titanium shaft and saved about 90 lb (41 kg) per jet (Machine Design, 1999). Spars and ribs spread the load into the skins (pivot station approximate).',
     }, hb.pivot);
     anim.stab.push({ side, h: hb });
 
-    // actuator in the boom driving the spindle crank
-    const act = [];
-    const ps = FR.STAB.pivotS;
-    act.push(new THREE.CylinderGeometry(0.075, 0.065, 0.9, 12).rotateZ(Math.PI / 2 - 0.25).translate(X(ps - 0.5), -0.2, side * 1.62));
-    act.push(new THREE.BoxGeometry(0.12, 0.3, 0.1).translate(X(ps), -0.12, side * 1.62));
+    // actuator in the boom driving the pivot shaft's crank
     P(`Stabilator actuator (${R})`, {
       system: 'Flight controls', material: 'Dual-tandem hydraulic actuator, 4,000 psi', mass: 55, explode: [-1.6, -0.75, 1.25 * side],
-      desc: 'The stabilator\'s single actuator (the F-22 has one on each control surface) sits in the boom and drives a crank on the spindle. If its hydraulic supply fails, a compensator keeps the actuator stiff and the flight controls reconfigure to fly on the remaining surfaces (Flight International, 1997).',
-    }, mesh(merge(act), F.hyd()));
+      desc: 'The stabilator\'s single actuator (the F-22 has one on each control surface) sits in the boom and drives a crank clamped round the pivot shaft. If its hydraulic supply fails, a compensator keeps the actuator stiff and the flight controls reconfigure to fly on the remaining surfaces (Flight International, 1997).',
+    }, stabActuator(side));
   }
 
   // ================================================================== vertical tails
@@ -989,7 +982,7 @@ export function buildAirframe(ctx) {
     act.push(new THREE.BoxGeometry(0.18, 0.06, 0.16).translate(-T.rootC * 0.64, 0, 0.1));
     place(P(`Rudder actuator (${R})`, {
       system: 'Flight controls', material: 'Hydraulic actuator in the fin root', mass: 25, explode: [-1.4, 1.2, 1.0 * side],
-      desc: 'A compact hydraulic actuator at the base of the fin drives the rudder through its lower hinge.',
+      desc: 'A compact hydraulic actuator at the base of the fin drives the rudder through its lower hinge. Its housing is one of the F-22\'s six kinds of large titanium casting consolidated by hot isostatic pressing: gas at more than 10,000 psi closes any pores left inside the metal (Machine Design, 1999).',
     }, mesh(merge(act), F.hyd())));
   }
 

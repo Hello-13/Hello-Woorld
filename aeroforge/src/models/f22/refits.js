@@ -32,12 +32,14 @@ const cardRack = (k, l, h, w) => {
   k.box('anodised', l, t, w, [0, -h / 2 + t / 2, 0], null, 0.002);
   for (const s of [1, -1]) k.box('anodised', l, h - 0.02, t, [0, -0.01, s * (w / 2 - t / 2)], null, 0.002);
   for (const s of [1, 0, -1]) k.box('anodised', t, h - 0.02, w, [s * (l / 2 - t / 2), -0.01, 0], null, 0.002);
-  const bank = l / 2 - 1.5 * t, n = Math.max(6, Math.round(bank / 0.0152));
-  for (const s of [1, -1]) for (let i = 0; i < n; i++) {
-    const x = s * (t / 2) + s * (bank * (i + 0.5)) / n, blank = (i * 7 + (s > 0 ? 3 : 0)) % 11 === 0;           // spare slots are blanked
-    k.box(blank ? 'black' : 'machined', 0.0105, h - 0.045, w - 2 * t - 0.006, [x, -0.006, 0], null, 0.0008);
-    if (!blank) { for (const z of [1, -1]) k.box('gold', 0.007, 0.007, 0.03, [x, top - 0.0245, z * (w / 2 - 0.036)], null, 0.0015); k.box('label', 0.0085, 0.0008, w * 0.3, [x, top - 0.0282, 0], null, 0.0002); }
-  }
+  // 66 module slots in four banks; the spare ones are blanked
+  const bank = l / 2 - 1.5 * t, zw = (w - 2 * t - 0.01) / 2; let c = 0;
+  k.box('anodised', l - 2 * t, h - 0.03, 0.004, [0, -0.012, 0], null, 0.001);
+  for (const s of [1, -1]) for (const q of [1, -1]) { const n = s > 0 ? 17 : 16; for (let i = 0; i < n; i++, c++) {
+    const x = s * (t / 2) + (s * bank * (i + 0.5)) / n, z = q * (zw / 2 + 0.004), blank = (c * 19 + 5) % 66 < 19;
+    k.box(blank ? 'black' : 'machined', 0.0105, h - 0.045, zw - 0.003, [x, -0.006, z], null, 0.0008);
+    if (!blank) { for (const e of [1, -1]) k.box('gold', 0.007, 0.007, 0.018, [x, top - 0.0245, z + e * (zw / 2 - 0.015)], null, 0.0015); k.box('label', 0.0085, 0.0008, zw * 0.35, [x, top - 0.0282, z], null, 0.0002); }
+  } }
   // coolant in and out at one end, dry-break couplings
   for (const z of [0.05, -0.05]) { k.add('pao', turned([[0, 0.013], [0.012, 0.013], [0.012, 0.017], [0.02, 0.017], [0.022, 0.011], [0.022, 0]]), [-l / 2 - 0.001, -h * 0.3, z], [0, Math.PI, 0]); }
   for (let i = 0; i < 4; i++) k.connector([l / 2 - 0.004, h * (0.28 - 0.16 * i), w * 0.28], 0.009, { cable: 0.004 });
@@ -100,7 +102,7 @@ const gearcase = (k, l, h, w) => {
   const pts = [], n = Math.max(4, Math.round(l / 0.06));
   for (let i = 0; i < n; i++) for (const s of [1, -1]) pts.push([-l * 0.46 + (l * 0.92 * i) / (n - 1), s * h * 0.44, 0.007]);
   k.bolts('steel', pts, 0.0035, 'z');
-  for (let i = 0; i < n; i++) for (const s of [1, -1]) k.box('castMg', 0.006, h * 0.9, w * 0.09, [-l * 0.42 + (l * 0.84 * i) / (n - 1), 0, s * w * 0.455], null, 0.002);
+  for (let i = 0; i < n; i++) for (const s of [1, -1]) k.box('castMg', 0.006, h * 0.94 - 2 * c, w * 0.09, [-l * 0.42 + (l * 0.84 * i) / (n - 1), 0, s * w * 0.455], null, 0.002);
   const m = Math.max(2, Math.round(l / 0.17)), R = Math.min(h * 0.4, (l / m) * 0.36);
   for (let i = 0; i < m; i++) for (const s of [1, -1]) k.at(-l / 2 + (l * (i + 0.5)) / m, 0, s * w * 0.43, [0, -s * HP, 0], () => {
     k.add('castMg', turned([[-0.01, R], [w * 0.05, R], [w * 0.07, R * 0.9], [w * 0.07, R * 0.34], [w * 0.05, R * 0.3], [w * 0.05, 0]]));
