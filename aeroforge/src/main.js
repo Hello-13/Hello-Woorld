@@ -7,6 +7,7 @@ import { RenderModes, MODES } from './engine/modes.js';
 import { Picker } from './engine/picking.js';
 import { Callouts } from './engine/callouts.js';
 import { applyExplode, explodeOffset } from './engine/assembly.js';
+import { clock, smoother, planClear } from './engine/flight.js';
 import { triangleCount } from './engine/geometry.js';
 import { INFERNO_CSS } from './engine/effects.js';
 import { LOOKS } from './engine/environment.js';
@@ -219,14 +220,14 @@ async function start() {
   };
 
   // ------------------------------------------------------------------ tools
-  explodeInput.addEventListener('input', () => { app.explodePlay = null; app.explodeTarget = +explodeInput.value / 100; explodeOut.textContent = `${explodeInput.value} %`; syncPlay(); });
+  explodeInput.addEventListener('input', () => { app.explodePlay = null; app.play = null; app.explodeTarget = +explodeInput.value / 100; explodeOut.textContent = `${explodeInput.value} %`; syncPlay(); });
   const explodePlayBtn = $('explode-play');
   const syncPlay = () => { const open = app.explodeTarget > 0.5; explodePlayBtn.setAttribute('aria-label', open ? 'Put it back together' : 'Take it apart'); explodePlayBtn.classList.toggle('is-open', open); };
   /** Run the exploded view from where it is to x at the pace of a sequence (whole span: EXPLODE_TIME s). */
   const EXPLODE_TIME = 7;
   const playExplode = (x) => {
     if (stage.reducedMotion) { setExplode(x); return; }
-    app.explodeTarget = x; app.explodePlay = x;
+    app.explodeTarget = x; app.explodePlay = x; app.play = null;
     syncPlay();
   };
   explodePlayBtn.addEventListener('click', () => playExplode(app.explodeTarget > 0.5 ? 0 : 1));
@@ -241,36 +242,64 @@ async function start() {
     const o = stage.camera.position.clone();
     return v._restBoxes.map(({ info, box }) => { explodeOffset(info, x, o.set(0, 0, 0)); o.y += v.explodeLift * x; return box.clone().translate(o.multiplyScalar(v._fitScale)); });
   };
-  /** Move the camera with the sequence: same direction and same relative zoom, re-centred and scaled to the spread. */
+  /** World box around everything the parts pass through on the way from whole to apart. */
+  const spanOf = (v) => {
+    if (!v._span) { v._span = solidBounds(v.root).makeEmpty(); for (let i = 0; i <= 8; i++) for (const b of partBoxes(v, i / 8)) v._span.union(b); }
+    return v._span;
+  };
+  const cameraFree = () => !(tour.active || quiz.active || film?.active || app.orbit || app.selected);
+  /** How far the title copy has cleared (0 … 1). */
+  const setApartness = (k) => { app.apart = k; document.body.classList.toggle('is-apart', k > 0.15 && !tour.active && !quiz.active); };
+  const azel = (d) => ({ az: Math.atan2(d.x, d.z), el: Math.asin(Math.min(1, Math.max(-1, d.y))) });
+  /** Plan the camera's move for a played sequence: to the best view of the insides, or back to the hero view. */
+  const planPlay = (v, x0, x1) => {
+    const cam = stage.camera, tgt = stage.controls.target, opening = x1 > x0, d0 = cam.position.clone().sub(tgt), dist = d0.length() || 1;
+    d0.divideScalar(dist);
+    const shift0 = [stage._shift || 0, stage._shiftY || 0];
+    stage.tween = null;                                    // (a fly-in still under way hands over to this one)
+    if (opening && x0 < 0.001) { const f = stage.fitBoxes(partBoxes(v, 0), d0); app._home = { margin: dist / f.dist, off: tgt.clone().sub(f.target) }; }
+    setApartness(opening ? 1 : 0);
+    updateViewShift();                                     // (sets the frame the move ends in; the shift itself is flown below)
+    const shift1 = stage._shiftTarget.slice(), { tanH, tanV } = stage.frameTan();
+    const d1 = v.apart?.view ? d0.clone().set(...(opening ? v.apart.view : v.view.dir)).normalize() : d0.clone();
+    // it ends on the open parts filling the frame, or whole again: in the hero framing, or as it was before it opened
+    let end;
+    if (!opening && x1 < 0.001 && v.apart?.view) end = stage.heroPose(v, partBoxes(v, 0).reduce((b, q) => b.union(q)));
+    else {
+      const f = stage.fitBoxes(partBoxes(v, x1), d1), home = opening || x1 > 0.001 ? null : app._home;
+      if (home) f.target.add(home.off);
+      end = { target: f.target, dist: f.dist * (home ? home.margin : 1.02), dir: d1 };
+    }
+    const pose = planClear({ target: tgt.clone(), dist, ...azel(d0) }, { target: end.target, dist: Math.min(end.dist, stage.controls.maxDistance * 0.98), ...azel(end.dir) },
+      opening, (p) => partBoxes(v, x0 + (x1 - x0) * clock(p)), tanH, tanV);
+    return { pose, shift0, shift1, spin: 0 };
+  };
+  /** Put the camera where the flight has it at time p. */
+  const fly = (f, p, dt) => {
+    // the turntable's slow turn eases out as the flight takes over and back in as it lands
+    if (app.autoRotate) f.spin -= ((Math.PI * 2) / 60) * stage.controls.autoRotateSpeed * dt * (1 - Math.sin(Math.PI * p));
+    const q = f.pose(p), az = q.az + f.spin, c = Math.cos(q.el), tgt = stage.controls.target;
+    tgt.set(q.target.x, q.target.y, q.target.z);
+    stage.camera.position.set(tgt.x + Math.sin(az) * c * q.dist, tgt.y + Math.sin(q.el) * q.dist, tgt.z + Math.cos(az) * c * q.dist);
+    stage.setViewShift(f.shift0[0] + (f.shift1[0] - f.shift0[0]) * q.ease, f.shift0[1] + (f.shift1[1] - f.shift0[1]) * q.ease, true);
+  };
+  /** With the slider the camera keeps its direction and relative zoom, sliding between the whole and the open framing. */
   const followExplode = (v, x0, x1) => {
-    app.apart = Math.min(1, Math.max(0, (x1 - 0.05) / 0.3));            // the title copy clears as the vehicle opens
-    document.body.classList.toggle('is-apart', app.apart > 0.15 && !tour.active && !quiz.active);
-    if (tour.active || quiz.active || film?.active || app.orbit || app.selected || stage.tween) { updateViewShift(); return; }
+    setApartness(smoother((x1 - 0.02) / 0.4));
+    if (!cameraFree() || stage.tween) { updateViewShift(); return; }
     const cam = stage.camera, tgt = stage.controls.target, dir = cam.position.clone().sub(tgt), dist = dir.length() || 1;
     dir.divideScalar(dist);
-    const a = stage.fitBoxes(partBoxes(v, x0), dir);
+    const fit = (x) => { const a = stage.fitBoxes(partBoxes(v, 0), dir), b = stage.fitBoxes(partBoxes(v, 1), dir), k = x * (2 - x); return { target: a.target.lerp(b.target, k), dist: a.dist + (b.dist - a.dist) * k }; };
+    const a = fit(x0);
     updateViewShift();
-    // played, the camera also swings round to the vehicle's best view of its insides (and back to the hero view)
-    if (app.explodePlay != null && v.apart?.view) {
-      const goal = cam.position.clone().set(...(app.explodeTarget > 0.5 ? v.apart.view : v.view.dir)).normalize();
-      const left = Math.abs(app.explodeTarget - x1), k = Math.min(1, Math.abs(x1 - x0) / Math.max(left + Math.abs(x1 - x0), 1e-4)) * 1.6;
-      const az0 = Math.atan2(dir.x, dir.z), el0 = Math.asin(dir.y); let da = Math.atan2(goal.x, goal.z) - az0; da = Math.atan2(Math.sin(da), Math.cos(da));
-      const az = az0 + da * Math.min(1, k), el = el0 + (Math.asin(goal.y) - el0) * Math.min(1, k);
-      dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
-    }
-    const b = stage.fitBoxes(partBoxes(v, x1), dir);
-    // … and closes in until the open parts fill the frame, then returns to the hero's margin
-    let margin = dist / a.dist;
-    if (app.explodePlay != null) {
-      if (app._margin0 == null || x0 <= 0.001) app._margin0 = margin;
-      const goal = app.explodeTarget > 0.5 ? 1.02 : app._margin0, left = Math.abs(app.explodeTarget - x0), k = Math.min(1, (Math.abs(x1 - x0) / Math.max(left, 1e-4)) * 1.6);
-      margin += (goal - margin) * k;
-    }
+    const b = fit(x1);
     tgt.add(b.target.sub(a.target));
-    cam.position.copy(tgt).addScaledVector(dir, Math.min(margin * b.dist, stage.controls.maxDistance * 0.98));
+    cam.position.copy(tgt).addScaledVector(dir, Math.min((dist / a.dist) * b.dist, stage.controls.maxDistance * 0.98));
   };
+  /** Anyone who takes hold of the view keeps it: the parts play on, the camera stops flying. */
+  stage.controls.addEventListener('start', () => { if (app.play?.flight) app.play.flight = null; });
   const setExplode = (x, { instant = false } = {}) => {
-    app.explodeTarget = x; app.explodePlay = null; syncPlay();
+    app.explodeTarget = x; app.explodePlay = null; app.play = null; syncPlay();
     if (instant && app.current) {
       app.apart = 0; document.body.classList.remove('is-apart');
       app.explode = x;
@@ -805,6 +834,7 @@ async function start() {
     polarLimit();
     renderLooks();
     stage.setVehicle(v, { reveal: true });
+    if (v.inside) stage.prewarm(v.root);
     if (v._baseY == null) v._baseY = v.root.position.y;
     v.spread = () => (app.explode > 0.02 && !tour.active ? partBoxes(v, app.explode) : null);
     section.attach(v, app.explode, { vertical: f.id === 'rocket', nose: SECTION_NOSE[f.id] || 'nose' });
@@ -903,18 +933,35 @@ async function start() {
   stage.onFrame((dt, t) => {
     const v = app.current;
     if (!v) return;
-    if (Math.abs(app.explode - app.explodeTarget) > 1e-4) {
+    if (app.explodePlay != null || Math.abs(app.explode - app.explodeTarget) > 1e-4) {
       const x0 = app.explode;
       if (app.explodePlay != null) {
-        const d = app.explodeTarget - x0;                       // played: a steady clock, each part easing in its own window
-        app.explode = x0 + Math.sign(d) * Math.min(Math.abs(d), Math.min(dt, 0.1) / EXPLODE_TIME);
+        // played: a steady clock that runs up and down gently, each part easing in its own window. The frame time is
+        // smoothed, so one late frame does not make every part jump.
+        const x1 = app.explodePlay;
+        if (!app.play || app.play.x1 !== x1) {
+          app.play = { x0, x1, p: 0, dt: Math.min(dt, 1 / 30), time: Math.max(1.2, EXPLODE_TIME * Math.abs(x1 - x0)), flight: null };
+          if (cameraFree()) app.play.flight = planPlay(v, x0, x1);
+        }
+        const P = app.play;
+        P.dt += (Math.min(dt, 0.1) - P.dt) * 0.12;
+        P.p = Math.min(1, P.p + P.dt / P.time);
+        app.explode = P.x0 + (P.x1 - P.x0) * clock(P.p);
         explodeInput.value = String(Math.round(app.explode * 100)); explodeOut.textContent = `${explodeInput.value} %`;
       } else app.explode += (app.explodeTarget - x0) * (1 - Math.exp(-dt * (stage.reducedMotion ? 60 : 7)));
-      if (Math.abs(app.explode - app.explodeTarget) < 1e-3) { app.explode = app.explodeTarget; app.explodePlay = null; }
+      if (app.explodePlay != null ? app.play.p >= 1 : Math.abs(app.explode - app.explodeTarget) < 1e-3) { app.explode = app.explodeTarget; app.explodePlay = null; }
       applyExplode(v.parts, app.explode);
       v.root.position.y = v._baseY + v.explodeLift * app.explode * v._fitScale;
-      followExplode(v, x0, app.explode);
+      if (!app.play) followExplode(v, x0, app.explode);
+      else {
+        if (!cameraFree() && app.play.flight) { app.play.flight = null; updateViewShift(); }
+        if (app.play.flight) fly(app.play.flight, app.play.p, app.play.dt);
+        else setApartness(app.play.x1 > 0.5 ? 1 : 0);
+        if (app.explodePlay == null) app.play = null;
+      }
     }
+    // shadows: one fit for the whole sequence, and in step with the parts on every frame while they move
+    stage.setMoving(app.explodePlay != null || Math.abs(app.explode - app.explodeTarget) > 1e-4, app.explode > 0 || app.explodeTarget > 0 ? spanOf(v) : null);
     v.update?.(dt, t);
     modes.tick(t);
     tour.update(dt);
@@ -947,7 +994,7 @@ async function start() {
       if (lined !== v._lined) { v._lined = lined; for (const p of v.parts) p.traverse((o) => { if (o.userData.inner) { o.layers.set(lined ? 31 : 0); if (o.userData.edges) o.userData.edges.layers.set(lined ? 31 : 0); } }); }
     }
     if (callouts.setApart(!!v.apart && app.explode > 0.86 && !tour.active && !quiz.active && !film?.active && !app.orbit && !app.selected && !narrow())) calloutAcc = 1;
-    if ((callouts.visible || callouts.apart) && (calloutAcc > 0.1 || stage.tween || stage.shifting)) {
+    if ((callouts.visible || callouts.apart) && (calloutAcc > 0.1 || stage.tween || stage.shifting || app.play)) {
       const box = stage.labels.domElement;
       // a label shown for the first time is measured once it renders: lay out again next frame
       calloutAcc = callouts.layout(stage.camera, box.clientWidth, box.clientHeight) ? 1 : 0;

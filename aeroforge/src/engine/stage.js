@@ -539,13 +539,44 @@ export class Stage {
 
   /** Slide the projection centre (fractions of width / height) so a panel doesn't cover the subject;
    *  positive x moves the subject right, positive y moves it up. Eases there over ~0.5 s. */
-  setViewShift(f, fy = 0) {
+  setViewShift(f, fy = 0, now = false) {
     this._shiftTarget = [f, fy];
-    if (this.reducedMotion || this._shift === undefined) {
+    if (now || this.reducedMotion || this._shift === undefined) {
       this._shift = f;
       this._shiftY = fy;
       this.applyViewShift();
     }
+  }
+
+  /** Parts are on the move (`on`) somewhere inside `span` (a Box3, or null once the vehicle is whole again): shadows
+   *  then update on every frame, their map covers the span from the start instead of growing step by step, and the
+   *  automatic quality waits. */
+  setMoving(on, span) {
+    if (span !== this._span) { this._span = span; if (span) this.env.fitShadow(span); }
+    if (on !== !!this.moving) { this.moving = on; this._fpsAcc = 0; this._fpsN = 0; this._slow = 0; }
+  }
+
+  /** Send a vehicle's hidden insides to the graphics card a little at a time once it has settled on the deck, so the
+   *  first frame that shows them (the exploded view) does not stall on all of them together. */
+  prewarm(root) { this._warm = { root, from: this.time + 1.5, list: null }; }
+
+  stepWarm() {
+    const w = this._warm;
+    if (!w || this.tween || this.time < w.from) return;
+    if (!w.root.parent) { this._warm = null; return; }                 // another vehicle has taken the deck
+    if (!w.list) {
+      const seen = new Set();
+      w.root.traverse((o) => { if (o.isMesh && !o.userData.fx && !o.layers.test(this.camera.layers)) seen.add(o.geometry); });
+      w.list = [...seen];
+      w.scene = new THREE.Scene(); w.mat = new THREE.MeshBasicMaterial(); w.cam = new THREE.OrthographicCamera(); w.rt = new THREE.WebGLRenderTarget(1, 1);
+      this.renderer.compileAsync(w.root, this.camera, this.scene).catch(() => { /* they compile when first drawn */ });
+      return;
+    }
+    w.scene.clear();
+    for (let n = 0; w.list.length && n < 120000;) { const g = w.list.pop(), m = new THREE.Mesh(g, w.mat); m.frustumCulled = false; w.scene.add(m); n += g.attributes.position?.count || 0; }
+    const rt = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(w.rt); this.renderer.render(w.scene, w.cam); this.renderer.setRenderTarget(rt);
+    if (!w.list.length) { w.rt.dispose(); w.mat.dispose(); this._warm = null; }
   }
 
   stepViewShift(dt) {
@@ -679,9 +710,10 @@ export class Stage {
       this.fps = this._fpsN / this._fpsAcc;
       this._fpsAcc = 0; this._fpsN = 0;
       this.highRate = this.fps > HIGH_RATE;
-      if (this.autoQuality && document.visibilityState === 'visible' && this.time > this._grace) this.autoStep();
+      if (this.autoQuality && !this.moving && document.visibilityState === 'visible' && this.time > this._grace) this.autoStep();
     }
     this.frameNo++;
+    this.stepWarm();
     this.stepViewShift(dt);
     if (this.tween) this.stepTween(dt);
     for (const fn of this.frameHooks) fn(dt, this.time);
@@ -689,9 +721,9 @@ export class Stage {
     // shadow maps render in the beauty pass only, not again in AO / outline sub-passes; at high
     // frame rates every other frame (the key light is fixed, so only moving parts lag, by ~4 ms)
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = !this.highRate || (this.frameNo & 1) === 0;
+    this.renderer.shadowMap.needsUpdate = !this.highRate || this.moving || (this.frameNo & 1) === 0;
     // the shadow map covers the vehicle on the stage, not a fixed area (re-measured a few times a second)
-    if (this.frameNo % 12 === 1) this.env.fitShadow(this.holder.visible && this.holder.children.length ? solidBounds(this.holder) : null);
+    if (this.frameNo % 12 === 1) this.env.fitShadow(this._span && this.holder.visible ? this._span : this.holder.visible && this.holder.children.length ? solidBounds(this.holder) : null);
     const query = this.beginGpuTimer();
     try {
       this.env.update(dt, this.camera);
@@ -751,11 +783,8 @@ export class Stage {
     this.frameVehicle(vehicle, animate, { reveal });
   }
 
-  /** Frame the camera on a vehicle. reveal: start low and close off the quarter and pull back
-   *  into the hero framing, the way a product film opens. */
-  frameVehicle(vehicle, animate = true, { reveal = false } = {}) {
-    const root = vehicle.root;
-    const box = solidBounds(root);
+  /** The hero framing of a vehicle (box: its world bounds when whole): { target, dist, dir }. */
+  heroPose(vehicle, box = solidBounds(vehicle.root)) {
     const dir = new THREE.Vector3(...vehicle.view.dir).normalize();
     // in flight the camera sits lower, so the horizon and the sky are in the frame
     if (this.env?.sky?.visible) { dir.y = Math.min(dir.y, 0.12); dir.normalize(); }
@@ -763,6 +792,13 @@ export class Stage {
     if (vehicle.view.targetY != null) target.y = vehicle.view.targetY;
     const need = this.fitDistance(box, target, dir);
     const dist = need * 1.06 * (vehicle.view.fill || 1);
+    return { target, dist, dir };
+  }
+
+  /** Frame the camera on a vehicle. reveal: start low and close off the quarter and pull back
+   *  into the hero framing, the way a product film opens. */
+  frameVehicle(vehicle, animate = true, { reveal = false } = {}) {
+    const { target, dist, dir } = this.heroPose(vehicle);
     const apart = vehicle.spread?.();              // boxes of its parts while the exploded view is open
     if (apart) { const f = this.fitBoxes(apart, dir); target.copy(f.target); this._apartDist = f.dist; }
     const pos = target.clone().addScaledVector(dir, Math.min(apart ? this._apartDist : dist, this.controls.maxDistance * 0.92));
