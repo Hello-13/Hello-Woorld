@@ -327,6 +327,8 @@ export class Showroom {
     if (this.depthBlur) {
       rt.depthTexture = new THREE.DepthTexture(512, 512);     // the renderer resizes it with the target
       this.reflector.material.uniforms.tDepth.value = rt.depthTexture;
+    }
+    {
       // The floor reads a mip chain of the reflection, and one NaN / Inf pixel in it (a part's
       // shader under the mirrored camera) poisons every coarser mip over it into an aligned black
       // block. So the mirror image is copied once through a NaN guard into the texture the floor
@@ -347,9 +349,6 @@ export class Showroom {
       });
       this.cleanQuad = new FullScreenQuad(this.cleanMat);
       this.reflector.material.uniforms.tDiffuse.value = this.clean.texture;
-    } else {
-      rt.texture.generateMipmaps = true;
-      rt.texture.minFilter = THREE.LinearMipmapLinearFilter;
     }
     // reflect only during the main beauty render, never during AO / outline / shadow sub-passes;
     // at high frame rates every other frame (the blurred image lags ~4 ms, which nobody can see)
@@ -364,11 +363,11 @@ export class Showroom {
         // the oblique row's scale: depth = s · (height below the floor) / (2 · view depth)
         const e = this.reflector.camera.projectionMatrix.elements;
         this.reflector.material.uniforms.oblique.value = Math.hypot(e[2], e[6], e[10] - 1) || 1;
-        const prev = renderer.getRenderTarget();
-        renderer.setRenderTarget(this.clean);
-        this.cleanQuad.render(renderer);
-        renderer.setRenderTarget(prev);
       }
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.clean);
+      this.cleanQuad.render(renderer);
+      renderer.setRenderTarget(prev);
     };
     this.plain = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       uniforms: floorUniforms(), vertexShader: floorVert, fragmentShader: floorFrag,

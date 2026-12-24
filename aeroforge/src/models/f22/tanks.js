@@ -13,14 +13,14 @@ const AX = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)];
 
 /** Merge a mesh's coincident vertices: { P: points, N: mean normals, T: [[i, j, k], …], fn: face normals }. */
 function weld(g, closed = true) {
-  const p = g.attributes.position, I = g.index, n = I ? I.count : p.count, id = new Map(), P = [], T = [], fn = [];
+  const p = g.attributes.position, I = g.index, n = I ? I.count : p.count, id = new Map(), P = [], T = [], fn = [], src = [];
   const key = (i) => { const k = `${Math.round(p.getX(i) * 5000)},${Math.round(p.getY(i) * 5000)},${Math.round(p.getZ(i) * 5000)}`; let v = id.get(k); if (v === undefined) { id.set(k, v = P.length); P.push(V(p.getX(i), p.getY(i), p.getZ(i))); } return v; };
   for (let k = 0; k < n; k += 3) {
     const t = [0, 1, 2].map((j) => key(I ? I.getX(k + j) : k + j));
     if (t[0] === t[1] || t[1] === t[2] || t[0] === t[2]) continue;
     const c = P[t[1]].clone().sub(P[t[0]]).cross(P[t[2]].clone().sub(P[t[0]]));
     if (c.length() < 1e-9) continue;
-    T.push(t); fn.push(c.normalize());
+    T.push(t); fn.push(c.normalize()); src.push(k);
   }
   if (closed) {
     // some lofts' end caps are wound the wrong way: walk each shell face to face, turning neighbours to match, then
@@ -40,7 +40,7 @@ function weld(g, closed = true) {
   const N = P.map(() => V(0, 0, 0)), seen = P.map(() => []);
   T.forEach((t, k) => t.forEach((i) => { if (seen[i].every((m) => m.dot(fn[k]) < 0.985)) { seen[i].push(fn[k]); N[i].add(fn[k]); } }));
   N.forEach((v, i) => { v.normalize(); let c = 1; for (const m of seen[i]) c = Math.min(c, v.dot(m)); v.userK = 1 / Math.max(0.45, c); });
-  return { P, N, T, fn };
+  return { P, N, T, fn, src };
 }
 
 class Soup {
@@ -192,11 +192,11 @@ export function tankBody(geo, { ribs = 0.4, stringers = 0.17, depth = 0.012, cov
  * looks into the airframe, over the door's bends but not its edges.
  */
 function doorPan(geo) {
-  const { P, N, T, fn } = weld(geo), E = new Map(), seen = new Uint8Array(T.length), area = (k) => { const [a, b, c] = T[k]; return P[b].clone().sub(P[a]).cross(P[c].clone().sub(P[a])).length() / 2; };
+  const { P, T, fn, src } = weld(geo), cut = new Set(), E = new Map(), seen = new Uint8Array(T.length), area = (k) => { const [a, b, c] = T[k]; return P[b].clone().sub(P[a]).cross(P[c].clone().sub(P[a])).length() / 2; };
   T.forEach((t, k) => { for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], q = a < b ? a * 1e6 + b : b * 1e6 + a; const e = E.get(q); if (e) e.push(k); else E.set(q, [k]); } });
   const near = (k) => T[k].flatMap((a, j) => { const b = T[k][(j + 1) % 3]; return E.get(a < b ? a * 1e6 + b : b * 1e6 + a).filter((o) => o !== k); });
   const inward = (k) => { const p = P[T[k][0]]; return fn[k].dot(V(0, 0.9 - p.y, -0.7 * p.z).normalize()); };
-  const pan = new Soup(), rib = new Soup(), bolt = new Soup(), ups = 0.0015;
+  const pan = new Soup(), edge = new Soup(), rib = new Soup(), bolt = new Soup();
   for (let s0 = 0; s0 < T.length; s0++) {
     if (seen[s0]) continue;
     const shell = [s0]; seen[s0] = 1;
@@ -204,16 +204,21 @@ function doorPan(geo) {
     const seed = shell.filter((k) => inward(k) > 0.5).sort((a, b) => area(b) - area(a))[0];
     if (seed === undefined) continue;
     const face = new Set([seed]); for (const k of face) for (const o of near(k)) if (fn[o].dot(fn[k]) > 0.35 && inward(o) > 0) face.add(o);
-    const Q = P.map((p) => p.clone()), mean = new Map();
-    for (const k of face) for (const i of T[k]) { const m = mean.get(i) || V(0, 0, 0); mean.set(i, m.addScaledVector(fn[k], area(k))); }
-    for (const [i, m] of mean) Q[i].addScaledVector(m.normalize(), ups);
+    const Q = P;
+    for (const k of face) cut.add(src[k]);
+    // the slab's edges carry the dark conductive seal (left in skin paint, the few mm that stand proud glint in the key light)
+    const out = shell.filter((k) => !face.has(k) && inward(k) < -0.5).sort((a, b) => area(b) - area(a))[0];
+    if (out !== undefined) {
+      const skin = new Set([out]); for (const k of skin) for (const o of near(k)) if (!face.has(o) && fn[o].dot(fn[k]) > 0.35) skin.add(o);
+      for (const k of shell) if (!face.has(k) && !skin.has(k)) { cut.add(src[k]); edge.tri(...T[k].map((i) => P[i])); }
+    }
     const I = { P: Q, T: [...face].map((k) => T[k]), fn: [...face].map((k) => fn[k]) }, box = new THREE.Box3();
     for (const t of I.T) { pan.tri(Q[t[0]], Q[t[1]], Q[t[2]]); for (const i of t) box.expandByPoint(Q[i]); }
     const size = box.getSize(V(0, 0, 0)), across = size.y > size.z ? 1 : 2, w = size.getComponent(across), small = size.x < 0.6;
     if (w < 0.1) continue;
     for (const [ax, pitch] of [[0, small ? 0.14 : 0.24], [across, small ? 0.13 : 0.18]]) {
       const n = Math.max(2, Math.round(size.getComponent(ax) / pitch));
-      for (let i = 1; i < n; i++) bars(I, ax, box.min.getComponent(ax) + (size.getComponent(ax) * i) / n + 1.7e-4, { w: ax ? 0.014 : 0.022, h: ax ? 0.006 : 0.009, base: 0.01, S: rib });
+      for (let i = 1; i < n; i++) bars(I, ax, box.min.getComponent(ax) + (size.getComponent(ax) * i) / n + 1.7e-4, { w: ax ? 0.014 : 0.022, h: ax ? 0.006 : 0.009, base: ax ? 0.0065 : 0.0095, S: rib });
     }
     // the land: along every free edge of the inner face
     let run = 0.02;
@@ -229,7 +234,11 @@ function doorPan(geo) {
     }
   }
   if (!pan.p.length) return [];
-  return [mesh(toCreasedNormals(pan.geo(), 0.35), F.doorPan()), mesh(rib.geo(), F.doorRib()), mesh(bolt.geo(), F.doorBolt())];
+  // the pan takes the place of the slab's own inner face (two skins a hair apart would fight at a distance)
+  const I = geo.index, n = I ? I.count : geo.attributes.position.count, keep = [];
+  for (let k = 0; k < n; k += 3) if (!cut.has(k)) for (let j = 0; j < 3; j++) keep.push(I ? I.getX(k + j) : k + j);
+  geo.setIndex(keep);
+  return [mesh(toCreasedNormals(pan.geo(), 0.35), F.doorPan()), mesh(rib.geo(), F.doorRib()), mesh(bolt.geo(), F.doorBolt()), ...(edge.p.length ? [mesh(edge.geo(), F.doorSeal())] : [])];
 }
 /** Give every door its inner face (always drawn: gear and bay doors hang open on the ground). */
 export function backDoors(parts, names) {

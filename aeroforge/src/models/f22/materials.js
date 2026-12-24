@@ -57,10 +57,10 @@ export const F = {
   ductDark: () => std('f22.ductDark', { color: 0x15181b, roughness: 0.9, metalness: 0.1, side: THREE.DoubleSide }),
   // weapons bays and wheel wells: clean gloss white (as in photographs of the open bays)
   bay: () => std('f22.bay', { color: 0xe2e5e8, roughness: 0.38, metalness: 0.05, side: THREE.DoubleSide }),
-  // (drawn over the door's own inner face, whose skin material is itself pulled toward the viewer)
-  doorPan: () => std('f22.doorPan', { color: 0xdfe2e4, roughness: 0.42, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
-  doorRib: () => std('f22.doorRib', { color: 0xd0d4d7, roughness: 0.45, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
-  doorBolt: () => std('f22.doorBolt', { color: 0x767d84, roughness: 0.35, metalness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
+  doorPan: () => std('f22.doorPan', { color: 0xdfe2e4, roughness: 0.42, metalness: 0.04 }),
+  doorSeal: () => std('f22.doorSeal', { color: 0x07080a, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  doorRib: () => std('f22.doorRib', { color: 0xd0d4d7, roughness: 0.45, metalness: 0.1 }),
+  doorBolt: () => std('f22.doorBolt', { color: 0x767d84, roughness: 0.35, metalness: 0.95 }),
   doorInner: () => std('f22.doorInner', { color: 0xb8bdc2, roughness: 0.6, metalness: 0.15 }),
   ti: () => M.titanium(),
   tiDull: () => std('f22.tiDull', { color: 0x9aa1a7, roughness: 0.45, metalness: 0.9 , side: THREE.DoubleSide }),
