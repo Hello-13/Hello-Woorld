@@ -11,7 +11,7 @@ import { plumeMaterial, plumeMesh } from '../../engine/effects.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
-import { kitGroup, along, flapBack, engineControl } from './fittings.js';
+import { kitGroup, along, flapBack, engineControl, bleedPlenum } from './fittings.js';
 import { ductLiner, ductFinish, lipNose } from './inlet.js';
 
 const { X, lerp, EM } = FR;
@@ -61,8 +61,7 @@ export function buildPropulsion(ctx) {
     // exhaust grille on the spine (the production bleed exit is not published; early aircraft had inlet bleed
     // doors, which T.O. 00-105E-9 says were eliminated from aircraft 02-028 on)
     const pl0 = FR.BLEED.s0, pl1 = FR.BLEED.s1, yPl = FR.BLEED.y, zPl = FR.bleedPlenumZ();
-    bl.push(new THREE.BoxGeometry(pl1 - pl0, FR.BLEED.h, FR.BLEED.w).translate(X((pl0 + pl1) / 2), yPl, side * zPl));
-    bl.push(FR.pipe([[6.38, yPl + 0.18, side * zPl], [6.38, yPl + 0.215, side * (zPl + 0.015)], [6.38, yPl + 0.235, side * 0.762]], 0.03, 8, 6));   // (ending just inside the coolers' air duct)
+    bl.push(FR.pipe([[6.38, yPl + 0.18, side * zPl], [6.38, yPl + 0.215, side * (zPl + 0.015)], [6.38, yPl + 0.235, side * 0.762]], 0.03, 8, 24));   // (ending just inside the coolers' air duct)
     P(`Inlet throat & boundary-layer bleed (${R})`, {
       system: 'Propulsion', material: 'Composite duct, perforated titanium bleed panels', mass: 110,
       explode: [0.55, -0.35, 1.25 * side],
@@ -72,7 +71,7 @@ export function buildPropulsion(ctx) {
       system: 'Propulsion', material: 'Composite plenum and duct', mass: 14,
       explode: [0.9, 0.35, 1.5 * side],
       desc: 'The bleed air collects in a plenum behind the perforated wall, between the forebody side and the duct, and a short duct passes it into the fuel coolers\' cooling-air duct, so it leaves with their air through the exhaust grille on the spine behind the canopy (exit arrangement not published; routing approximate).',
-    }, mesh(merge(bl), F.ductDark()));
+    }, [mesh(merge(bl), F.ductDark()), kitGroup((k) => k.at(X((pl0 + pl1) / 2), yPl, side * zPl, () => bleedPlenum(k, pl1 - pl0, FR.BLEED.h, FR.BLEED.w, side, (pl0 + pl1) / 2 - 6.38)))]);
     {
       // fixed exit grilles on the spine behind the cockpit: the air-cooled fuel coolers' exhaust (T.O. 00-105E-9 top
       // panel map, "ACFC exhaust doors" #4236 right / #4235 left), a saw-toothed frame with slats across it
@@ -262,12 +261,17 @@ export function buildPropulsion(ctx) {
       const trans = FR.gridSurface(tr, { closed: true, uv: 'n' });
       const walls = [], seals = [];
       const w0 = EM(17.5), w1 = EM(18.45);
+      // underside of the upper external flap over the wall, 5 mm clear (the deck itself ahead of the flap)
+      const under = (s, z) => {
+        const y0 = FR.upperB(S_EXT, Math.abs(z)) - 0.004, t = Math.min(1, (s - S_EXT) / (S_EXIT - S_EXT));
+        return s <= S_EXT ? FR.topAt(s, Math.abs(z)) - 0.02 : lerp(y0, yc + 0.3, t) + 0.035 * Math.sin(Math.PI * t) * t - lerp(0.035, 0.014, t) - 0.005;
+      };
       for (const dz of [-NW, NW]) {
         const grid = [];
-        for (const s of [w0, lerp(w0, w1, 0.33), lerp(w0, w1, 0.66), w1]) {
+        for (const s of [0, 0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88, 1].map((f) => lerp(w0, w1, f))) {
           const t = (s - w0) / (w1 - w0);
           // (the bottom mirrors the top about the nozzle's axis, so it stays inside the lower external flap too)
-          const top = Math.min(yc + lerp(0.58, 0.32, t), FR.topAt(s, Math.abs(zc + dz)) - 0.02), bot = Math.max(yc + lerp(-0.58, -0.31, t), 2 * yc - top);
+          const top = Math.min(yc + lerp(0.58, 0.32, t), under(s - 0.3 * t, zc + dz), under(s, zc + dz)), bot = Math.max(yc + lerp(-0.58, -0.31, t), 2 * yc - top);
           // (the wall ends in a notch at mid-height, where the beak beside the nozzle begins)
           grid.push([0, 0.25, 0.5, 0.75, 1].map((v) => [sx(s - 0.3 * t * (1 - Math.abs(2 * v - 1))), lerp(top, bot, v), zc + dz]));
         }
@@ -383,7 +387,10 @@ export function buildPropulsion(ctx) {
           const yA = mid(a0), yR = mid(r1), yAt = (s) => yA + ((yR - yA) * (s - a0)) / (r1 - a0);
           const pA = new THREE.Vector3(sx(a0), yc + sgn * yAt(a0), z), pB = new THREE.Vector3(sx(a1), yc + sgn * yAt(a1), z), pR = new THREE.Vector3(sx(r1), yc + sgn * yAt(r1), z);
           acts.push(between(pA, pB, 0.02, 0.018, 10), between(pB, pR, 0.009, 0.009, 8));
-          lines.push(FR.pipe([[EM(15.0), yc + sgn * 0.585 * 0.98, zc + dz * 0.6], [EM(16.4), yc + sgn * 0.585 * 0.94, zc + dz * 0.8], [EM(17.3), yc + sgn * 0.5, zc + dz], [a0 - 0.02, yc + sgn * (yA + 0.005), zc + dz]], 0.008, 5, 16));
+          // (kept 3 cm inside the deck, the belly and the external flap all the way)
+          const cap = (s, zz) => (s < S_EXT ? (sgn > 0 ? FR.upperB(s, Math.abs(zz)) - yc : FR.bD(s) + yc) - 0.03 : extIn(sgn, s, zz) - 0.015);
+          const lp = [[EM(15.0), 0.573, dz * 0.6], [EM(16.4), 0.55, dz * 0.8], [EM(16.9), 0.525, dz * 0.9], [EM(17.3), 0.5, dz], [(EM(17.3) + a0) / 2, (0.5 + yA) / 2, dz], [a0 - 0.02, yA + 0.005, dz]];
+          lines.push(FR.pipe(lp.map(([s, h, d]) => [s, yc + sgn * Math.min(h, cap(s, zc + d)), zc + d]), 0.008, 5, 30));
         }
       }
       P(`Nozzle actuators (${R})`, {

@@ -161,7 +161,9 @@ export function buildAvionics(ctx) {
       for (const eta of [0.35, 0.8]) {
         const z = 1.45 + eta * (FR.WING.semi - 1.45);
         const sec = FR.wingSection(z);
-        patch(V(sec.le[0] - 0.7 * sec.chord, sec.le[1] + naca00(0.7, sec.t) * sec.chord + 0.004, side * z), V(0, 1, 0), 0.08, 0.14);   // on the fixed wing, ahead of the flaperon / aileron
+        const top = (zz, f) => { const q = FR.wingSection(zz); return V(q.le[0] - f * q.chord, q.le[1] + naca00(f, q.t) * q.chord, zz); };
+        const n = top(z + 0.1, 0.7).sub(top(z - 0.1, 0.7)).cross(top(z, 0.68).sub(top(z, 0.72))); n.multiplyScalar(Math.sign(n.y)).normalize(); n.z *= side;      // flush with the wing's own slope
+        patch(V(sec.le[0] - 0.7 * sec.chord, sec.le[1] + naca00(0.7, sec.t) * sec.chord + 0.002, side * z), n, 0.08, 0.14);   // on the fixed wing, ahead of the flaperon / aileron
       }
       for (const s of [SM(1.8), SM(2.3), SM(4.0)]) { const z = FR.aW(s) - 0.07; patch(V(X(s), FR.upperA(s, z) + 0.003, side * z), topNormal(s, side * z), 0.12, 0.04); }
       for (const s of [SM(16.2), SM(17.0)]) patch(V(X(s), FR.topAt(s, 1.4) + 0.004, side * 1.4), V(0, 1, side * 0.3), 0.12, 0.05);

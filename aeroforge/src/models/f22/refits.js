@@ -242,7 +242,7 @@ const ROUND = [
 /** [part-name pattern, recipe] — first match wins; null leaves a part's blocks alone. */
 const RECIPES = [
   [/(bulkhead|frames|longerons|spars|ribs|boom|torque box|centre divider)/, null],
-  [/^(Radar bulkhead|Nose wheel|Main wheel|Main weapons bay|Head-up|AN\/ALR-94 EW|GPS antenna|TACAN|Formation|Taxi)/, null],
+  [/^(Radar bulkhead|Nose wheel|Main wheel|Main weapons bay|Head-up|AN\/ALR-94 EW|GPS antenna|TACAN|Formation|Taxi|Inlet bleed plenum)/, null],
   [/^Common integrated processor/, cardRack],
   [/^Forward avionics racks/, null],
   [/^CNI suite/, unit('x', { conns: 5, handles: 1, fins: 'top' })],

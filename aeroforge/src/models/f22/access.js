@@ -95,7 +95,9 @@ export function buildAccess(ctx) {
         const at = (z) => onSkin(X(s), side * z, lowerAt(s, side * z)), az = Math.abs(zz), y = at(az), m = Math.max(-1, Math.min(6, (y - at(az - 0.004)) / 0.004)), l = Math.hypot(m, 1);
         return [X(s), y - 0.004 / l, side * (az + (0.004 * m) / l)];
       }));
-      g.push(slab(grid, () => [0, 0.018, -side * 0.012], V(0, -1, side * 0.5)));
+      // 2 cm thick, square to its own surface, so its edges are edges and not slopes
+      const thick = (p, r, c) => { const at = (i, j) => V(...grid[Math.max(0, Math.min(ts.length - 1, i))][Math.max(0, Math.min(us.length - 1, j))]); const n = at(r + 1, c).sub(at(r - 1, c)).cross(at(r, c + 1).sub(at(r, c - 1))).normalize(); return n.multiplyScalar(n.y > 0 ? 0.02 : -0.02).toArray(); };
+      g.push(slab(grid, thick, V(0, -1, side * 0.5)));
     }
     P('Forward avionics bay doors', {
       system: 'Skin & fairings', skin: true, material: 'Composite doors on quick-release latches, J-seals and saw-tooth edges', mass: 16, count: 2,

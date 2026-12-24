@@ -150,7 +150,7 @@ export function buildFighter() {
     const sp = 1.15;
     const at = [X(FR.FIN.rootS + 1.2 + sp * Math.tan(FR.FIN.sweep)), FR.FIN.rootY + sp * Math.cos(c), side * (FR.FIN.rootZ + sp * Math.sin(c))].map((v, i) => v + n[i] * 0.07);
     add(`Vertical tail (${R})`, tailMarkings('FF', '05', '100'), { at, dir: n, size: [1.45, 1.45, 0.14] });
-    add(`Wing skin (${R})`, stencilText('NO STEP', 'rgba(30,34,38,0.85)', true), { at: [X(FR.WM(13.0)), FR.wingY(3.2) + 0.12, side * 3.2], dir: [0, 1, 0], size: [0.6, 0.15, 0.3], angle: Math.PI / 2 });
+    add(`Wing skin (${R})`, stencilText('NO STEP', 'rgba(30,34,38,0.85)', true), { at: [X(FR.WM(13.0) - 0.42), FR.wingY(3.2) + 0.12, side * 3.2], dir: [0, 1, 0], size: [0.6, 0.15, 0.3], angle: Math.PI / 2 });
   }
   // small servicing panels too small to model as doors: single-point refuel and hydraulic / oil fill
   // on the belly ahead of the engine bays, battery and oxygen-system service under the forward fuselage (positions approximate)

@@ -8,7 +8,7 @@ import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
-import { sparPosts, ribEdges } from './fittings.js';
+import { sparPosts, ribEdges, hingeFace } from './fittings.js';
 import { merge, rectTube, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
 
 const { X, P3, lerp, DEG, smooth } = FR;
@@ -357,12 +357,12 @@ export function buildAirframe(ctx) {
   // Joggle lips at S_BE. The nozzles' external flaps start 4 mm inside the aft deck's and the belly's trailing edges
   // (propulsion.js), and the skins are single surfaces, so from behind one looked through that 4 mm step into the engine
   // bay: bright specks along the joint. A strip hangs from each skin's own edge vertices (so the seam has no crack),
-  // 45 mm deep and leaning 6 mm forward, clear of the flaps' front faces; it spans the gap the skin's edge is open over,
-  // from the stinger to the booms, and shows only as the riser of the step. Nothing of the outline moves.
+  // 45 mm deep and leaning 6 mm forward, clear of the flaps' front faces; it spans the skin's edge from the centre line,
+  // over the stinger (which starts 4 mm inside the deck too), to the booms, and shows only as the riser of the step. Nothing of the outline moves.
   const edgeLip = (upper) => {
     const ring = rAft[rAft.length - 1], H = FR.ringB(FR.S_BE);
     const [j0, j1] = upper ? [0, H.nUp - 1] : [H.nUp + H.nWall - 1, H.half - 1];
-    const z0 = FR.STINGER.half, z1 = FR.ENG_Z + 0.51, deep = upper ? -0.045 : 0.045;
+    const z0 = 0, z1 = FR.ENG_Z + 0.51, deep = upper ? -0.045 : 0.045;
     const edge = [];
     for (let j = j0; j < j1; j++) {
       let a = ring[j], b = ring[j + 1];
@@ -712,6 +712,8 @@ export function buildAirframe(ctx) {
       ...panel({ c0: HF.lef, c1: HF.flaperon, za: FR.MAIN_WELL.hingeZ, zb: SF.aileron[0], stations: 5 }).map((g) => dropCaps(g, [FR.MAIN_WELL.hingeZ])),
       ...panel({ c0: HF.lef, c1: HF.aileron, za: SF.aileron[0], zb: ZK, stations: 3 }),
       ...panel({ c0: HF.lef, c1: 1, za: ZK, zb: ZT, stations: 2 }),
+      // splice straps under the spanwise joints, where panels of different chord meet (their edges differ by fractions of a mm)
+      ...[FR.MAIN_WELL.hingeZ, SF.aileron[0]].flatMap((z) => panel({ c0: HF.lef, c1: HF.flaperon, za: z - 0.02, zb: z + 0.02, stations: 1 }).map((g) => upperOnly(g).translate(0, -0.0012, 0))),
       ...panel({ c0: 0, c1: HF.lef, za: ZR, zb: SF.lef[0], stations: 1 }),
       ...panel({ c0: 0, c1: HF.lef, za: SF.lef[1], zb: ZT, stations: 1 }),
       ...panel({ c0: HF.flaperon, c1: 1, za: ZR, zb: SF.flaperon[0], stations: 1 }),
@@ -719,11 +721,14 @@ export function buildAirframe(ctx) {
       ...panel({ c0: HF.aileron, c1: 1, za: SF.aileron[0], zb: SF.aileron[0] + 0.02, stations: 1 }),
       ...panel({ c0: HF.aileron, c1: 1, za: SF.aileron[1] - 0.02, zb: ZK, stations: 1 }),
     ];
+    // the wing's own side of each hinge: front and rear closing spars
+    const wingGeo = mergeGeometries(skin), side0 = (za, zb, c) => hingeFace(wingGeo, mz(wPt(za, c)), mz(wPt(zb, c)), mz(wPt((za + zb) / 2, 0.45)), 0.04);
+    const wingFaces = [side0(...SF.lef, HF.lef), side0(SF.flaperon[0], SF.flaperon[1] - 0.02, HF.flaperon), side0(SF.aileron[0] + 0.02, SF.aileron[1] - 0.02, HF.aileron)];
     const wing = P(`Wing skin (${R})`, {
       system: 'Skin & fairings', skin: true, material: 'Bismaleimide composite skins, RAM-treated edges', mass: 420,
       explode: [0, 0.35, 2.7 * side], callout: false,
       desc: 'Upper and lower skins of a 42°-swept wing with a −17° trailing edge; 78.04 m² for both wings (reference trapezoid) and a 13.56 m span, with 3.25° of anhedral. The trailing edge itself runs 0.145 m ahead of the trapezoid\'s (NAWDC and T.O. plan views), and outboard of the ailerons it is cut back parallel to the leading edge, so the real tip chord is only about 1 m. The real wing uses NACA 64A-series sections (5.92 % thick at the root, 4.29 % at the tip) with conical camber and twist; the model keeps the thickness but uses symmetric sections.',
-    }, [mesh(mergeGeometries(skin), F.wing()), mesh(ctx.wellPatch.wing(side), F.wing())]);   // the panels keep their chord / side attributes
+    }, [mesh(wingGeo, F.wing()), mesh(ctx.wellPatch.wing(side), F.wing()), ...wingFaces]);   // the panels keep their chord / side attributes
     wing.userData.part.thermalRole = 'leadingEdge';
 
     // control surfaces
@@ -731,7 +736,7 @@ export function buildAirframe(ctx) {
       const geo = mergeGeometries(panel(o));
       const p0 = mz(wPt(o.za, c)), p1 = mz(wPt(o.zb, c));
       const test = mz(wPt((o.za + o.zb) / 2, testCf));
-      const h = hinge(mesh(geo, F.wing()), p0, p1, test, toward);
+      const h = hinge([mesh(geo, F.wing()), hingeFace(geo, p0, p1, test)], p0, p1, test, toward);
       const part = P(name, info, h.pivot);
       part.userData.part.thermalRole = info.thermal || null;
       return h;
@@ -835,10 +840,10 @@ export function buildAirframe(ctx) {
       }, mesh(merge(g), F.hyd()));
       const t = [];
       for (const k of ['flaperon', 'aileron']) {
-        const { z, c, len } = FR.TE_ACT[k];
+        const { z, c, len } = FR.TE_ACT[k], q = k === 'aileron' ? 0.76 : 1;       // (the wing is thinner out there)
         const p = mz(wPt(z, c));
-        t.push(new THREE.CylinderGeometry(0.045, 0.04, len, 10).rotateZ(Math.PI / 2).translate(p.x + len / 2 - 0.05, p.y, p.z));
-        t.push(new THREE.BoxGeometry(0.06, 0.07, 0.08).translate(p.x - 0.05, p.y, p.z));
+        t.push(new THREE.CylinderGeometry(0.045 * q, 0.04 * q, len, 10).rotateZ(Math.PI / 2).translate(p.x + len / 2 - 0.05, p.y, p.z));
+        t.push(new THREE.BoxGeometry(0.06, 0.07 * q, 0.08 * q).translate(p.x - 0.05, p.y, p.z));
       }
       P(`Flaperon & aileron actuators (${R})`, {
         system: 'Flight controls', material: 'Steel / titanium 4,000 psi linear hydraulic actuators', mass: 45, explode: [-0.5, -0.7, 2.6 * side],
@@ -955,8 +960,8 @@ export function buildAirframe(ctx) {
     vt.userData.part.thermalRole = 'leadingEdge';
 
     const rud = wingPanel({ root: vRoot, tip: vTip, c0: 0.72, c1: 1, eta0: 0.06, eta1: 0.66, stations: 3 });
-    const h = hinge(mesh(rud, F.fin()), wingPoint(vRoot, vTip, 0.06, 0.72), wingPoint(vRoot, vTip, 0.66, 0.72),
-      wingPoint(vRoot, vTip, 0.36, 1.0), V(0, -1, 0));
+    const rh = [wingPoint(vRoot, vTip, 0.06, 0.72), wingPoint(vRoot, vTip, 0.66, 0.72), wingPoint(vRoot, vTip, 0.36, 1.0)];
+    const h = hinge([mesh(rud, F.fin()), hingeFace(rud, ...rh)], rh[0], rh[1], rh[2], V(0, -1, 0));
     place(P(`Rudder (${R})`, {
       system: 'Flight controls', material: 'Composite', mass: 45, explode: [-1.5, 2.1, 1.45 * side],
       desc: 'Rudders on the lower two-thirds of each fin trailing edge yaw the jet; deflected outward together they also act as part of the speed brake.',

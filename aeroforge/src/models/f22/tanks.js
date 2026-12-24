@@ -92,6 +92,7 @@ export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat
   const I = { P: Q, T: T.map(([a, b, c]) => [a, c, b]), fn: W.fn.map((n) => n.clone().negate()) };
   const box = new THREE.Box3().setFromPoints(P), lo = box.min.toArray(), hi = box.max.toArray();
   const grid = (ax, pitch) => { const n = Math.max(1, Math.round((hi[ax] - lo[ax]) / pitch)); return [...Array(Math.max(0, n - 1)).keys()].map((i) => lo[ax] + ((hi[ax] - lo[ax]) * (i + 1)) / n + 1.3e-4); };
+  const free = (i, j) => E.get(i < j ? i * 1e6 + j : j * 1e6 + i).n === 1;
   // a wing or fin closes to a sharp edge all round: no stiffeners where the two skins come within 9 cm of each other
   let keep = room && ((p) => room(p) > 0.028);
   if (thin) {
@@ -100,7 +101,7 @@ export function skinBacking(geo, { ribs = 0.46, stringers = 0.19, t = 0.004, hat
     for (const [a, b, c] of T) { const m = Math.min(24, Math.ceil(Math.max(P[a].distanceTo(P[b]), P[b].distanceTo(P[c]), P[c].distanceTo(P[a])) / 0.08)); for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) put(P[a].clone().multiplyScalar(1 - (i + j) / m).addScaledVector(P[b], i / m).addScaledVector(P[c], j / m)); }
     keep = (p) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const e = bin.get(key(p, i, j)); if (!e || e[1] - e[0] < 0.09) return false; } return true; };
   }
-  for (const ax of thin ? [2, 0] : [2, 1]) for (const c of grid(ax, thin && ax === 0 ? 0.6 : stringers)) bars(I, ax, c, { w: 0.02, h: hat, base: hat, S: hats, keep });
+  for (const ax of thin ? [2, 0] : [2, 1]) for (const c of grid(ax, thin && ax === 0 ? 0.6 : stringers)) bars(I, ax, c, { w: 0.02, h: hat, base: hat, S: hats, keep, free });
   if (!thin) for (const c of grid(0, ribs)) bars(I, 0, c, { w: 0.055, h: hat + 0.002, base: hat + 0.002, S: land, bolt, r: 0.0042, keep });
   const out = [mesh(toCreasedNormals(inner.geo(), 0.35), F.laminate()), mesh(hats.geo(), F.laminateRib())];
   if (land.p.length) out.push(mesh(land.geo(), F.tank()));

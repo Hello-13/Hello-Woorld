@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { turned } from '../../engine/kit.js';
-import { along, kitGroup, plateXY, pin, union } from './hardware.js';
+import { along, kitGroup, lug, plateXY, pin, union } from './hardware.js';
 
 const HP = Math.PI / 2, V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -236,4 +236,66 @@ export function shelfDetail(k, L, W, h = 0.02) {
   const n = Math.max(3, Math.round(L / 0.09)); for (let i = 0; i <= n; i++) k.box('alu', 0.004, 0.018, W - 0.02, [-L / 2 + 0.01 + ((L - 0.02) * i) / n, -h / 2 - 0.008, 0], null, 0.0008);
   for (let i = 1; i < 6; i++) k.box('alu', L - 0.02, 0.014, 0.004, [0, -h / 2 - 0.006, -W / 2 + (W * i) / 6], null, 0.0008);
   for (const s of [1, -1]) for (let i = 0; i < 5; i++) k.at(s * (L / 2), 0, -W * 0.4 + (W * 0.8 * i) / 4, [0, s > 0 ? 0 : Math.PI, 0], () => { k.box('steel', 0.008, 0.016, 0.018, [0.004, 0, 0], null, 0.0015); k.add('machined', turned([[0.008, 0], [0.008, 0.005], [0.024, 0.005], [0.026, 0.004], [0.026, 0]])); k.add('black', turned([[0.016, 0.0051], [0.016, 0.0078], [0.024, 0.0078], [0.024, 0.0051]], 12)); });
+}
+
+/**
+ * Hinge face of a control surface: the closing spar with its bolted caps and posts, and paired hinge lugs that reach into
+ * the fixed structure. The depth at each end is read off the surface itself, so the fittings stay inside its thickness.
+ * a, b: ends of the hinge line; body: a point in the surface; shift: offset of the lugs along the hinge, so that the two
+ * sides of a hinge interleave.
+ */
+export function hingeFace(geo, a, b, body, shift = 0) {
+  const ex = b.clone().sub(a), L = ex.length(); ex.normalize();
+  const fwd = a.clone().sub(body); fwd.addScaledVector(ex, -fwd.dot(ex)).normalize();
+  const up = ex.clone().cross(fwd), P = geo.attributes.position, p = V(0, 0, 0), edge = [];
+  for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i).sub(a); if (Math.abs(p.dot(fwd)) < 0.004) edge.push([p.dot(ex), p.dot(up)]); }
+  // where the lower and the upper skin cross the hinge plane nearest each end (a, b lie midway between the skins)
+  const near = (e, sg) => edge.filter(([, y]) => y * sg > 0).reduce((m, q) => (Math.abs(q[0] - e) < Math.abs(m[0] - e) ? q : m), [Infinity, 0])[1];
+  const ends = [0, L].map((e) => [near(e, -1), near(e, 1)]);
+  const at = (t, j) => ends[0][j] + ((ends[1][j] - ends[0][j]) * t) / L, m = 0.006;
+  return kitGroup((k) => along(k, a, b, up, () => {
+    // (x along the hinge, y through the thickness, −z out of the surface)
+    k.add('alu', plateXY([[m, at(0, 0) + m], [L - m, at(L, 0) + m], [L - m, at(L, 1) - m], [m, at(0, 1) - m]], [], 0.004, 0.001), [0, 0, -0.002]);
+    for (const j of [0, 1]) {
+      const s = j ? -1 : 1, w = Math.min(0.016, (at(L, 1) - at(L, 0)) * 0.2);
+      k.add('machined', plateXY([[m, at(0, j) + s * m], [L - m, at(L, j) + s * m], [L - m, at(L, j) + s * (m + w)], [m, at(0, j) + s * (m + w)]], [], 0.005, 0.001), [0, 0, -0.0062]);
+      const n = Math.round(L / 0.055), pts = [];
+      for (let i = 0; i < n; i++) { const t = m + ((L - 2 * m) * (i + 0.5)) / n; pts.push([t, at(t, j) + s * (m + w / 2), -0.0086]); }
+      k.bolts('steel', pts, 0.0024, '-z');
+    }
+    const nl = Math.max(2, Math.round(L / 0.62)), np = Math.round(L / 0.12);
+    const lugs = [...Array(nl).keys()].map((i) => L * (0.09 + (0.82 * i) / (nl - 1)) + shift);
+    for (let i = 0; i < np; i++) { const t = (L * (i + 0.5)) / np; if (lugs.some((l) => Math.abs(l - t) < 0.045)) continue; const lo = at(t, 0) + 0.012, hi = at(t, 1) - 0.012; k.box('alu', 0.005, hi - lo, 0.012, [t, (lo + hi) / 2, -0.01], null, 0.0008); }
+    for (const t of lugs) {
+      const lo = at(t, 0), hi = at(t, 1), H = hi - lo, r = Math.min(0.017, H * 0.24), d = Math.min(0.045, H * 0.5);
+      k.box('machined', 0.062, H * 0.74, 0.007, [t, (lo + hi) / 2, -0.0085], null, 0.0015);
+      k.bolts('steel', [[t - 0.025, lo + H * 0.22, -0.012], [t + 0.025, lo + H * 0.22, -0.012], [t - 0.025, hi - H * 0.22, -0.012], [t + 0.025, hi - H * 0.22, -0.012]], 0.0028, '-z');
+      k.at(t, (lo + hi) / 2, -0.01, [0, HP, 0], () => { for (const z of [-0.011, 0.011]) lug(k, 'machined', d, r, H * 0.32, 0.007, { z }); });
+    }
+  }));
+}
+
+/** Bleed plenum l × h × w centred here: a moulded box in a grid of ribs, the bolted flange on its duct side (toward +z·out),
+ *  a removable cover on the other, drain boss and the flanged spigot its exit duct clamps to. */
+export function bleedPlenum(k, l, h, w, out, exit) {
+  const e = 0.005, L = l - 2 * e, H = h - 2 * e, W = w - 2 * e, zf = out * (w / 2 - 0.003);
+  k.box('ductDark', L, H, W, [0, 0, 0], null, 0.012);
+  const nx = Math.max(2, Math.round(l / 0.11)), ny = Math.max(1, Math.round(h / 0.13));
+  for (let i = 1; i < nx; i++) k.box('laminateRib', 0.007, h, w * 0.98, [-l / 2 + (l * i) / nx, 0, 0], null, 0.002);
+  for (let i = 1; i <= ny; i++) k.box('laminateRib', l, 0.006, w * 0.98, [0, -h / 2 + (h * i) / (ny + 1), 0], null, 0.002);
+  // flange and its bolts all round, on the duct side
+  const pts = [], n = Math.round(l / 0.045), m = Math.round(h / 0.045);
+  for (const y of [1, -1]) { k.box('ductDark', l, 0.018, 0.006, [0, y * (h / 2 - 0.009), zf], null, 0.0015); for (let i = 0; i < n; i++) pts.push([-l / 2 + (l * (i + 0.5)) / n, y * (h / 2 - 0.009), zf - out * 0.003]); }
+  for (const x of [1, -1]) { k.box('ductDark', 0.018, h - 0.036, 0.006, [x * (l / 2 - 0.009), 0, zf], null, 0.0015); for (let i = 1; i < m - 1; i++) pts.push([x * (l / 2 - 0.009), -h / 2 + (h * (i + 0.5)) / m, zf - out * 0.003]); }
+  k.bolts('steel', pts, 0.0024, out > 0 ? '-z' : 'z');
+  // cover with quarter-turn studs
+  const cz = -out * (w / 2 - 0.002), cw = l * 0.34, ch = h * 0.5, c = [];
+  k.box('alu', cw, ch, 0.004, [l * 0.18, 0, cz], null, 0.0012);
+  for (const x of [-1, 0, 1]) for (const y of [-1, 1]) c.push([l * 0.18 + x * (cw / 2 - 0.012), y * (ch / 2 - 0.012), cz - out * 0.002]);
+  k.bolts('steel', c, 0.0032, out > 0 ? '-z' : 'z');
+  // exit spigot: collar, bolted ring, V-band clamp
+  k.at(exit, h / 2 - 0.006, 0, [0, 0, HP], () => {
+    k.add('ductDark', turned([[0, 0.044], [0.005, 0.044], [0.005, 0.034], [0.03, 0.034], [0.03, 0.029], [0, 0.029], [0, 0.044]], 40)); k.boltRing('steel', 8, 0.0385, 0.005, 0.002);
+    k.add('steel', turned([[0.02, 0.034], [0.02, 0.0375], [0.031, 0.0375], [0.031, 0.034]], 40)); k.box('steel', 0.009, 0.012, 0.018, [0.0255, 0.041, 0], null, 0.002);
+  });
 }
