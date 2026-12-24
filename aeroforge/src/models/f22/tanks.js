@@ -203,13 +203,13 @@ function doorPan(geo) {
     for (let h = 0; h < shell.length; h++) for (const o of near(shell[h])) if (!seen[o]) { seen[o] = 1; shell.push(o); }
     const seed = shell.filter((k) => inward(k) > 0.5).sort((a, b) => area(b) - area(a))[0];
     if (seed === undefined) continue;
-    const face = new Set([seed]); for (const k of face) for (const o of near(k)) if (fn[o].dot(fn[k]) > 0.35 && inward(o) > 0) face.add(o);
+    const face = new Set([seed]); for (const k of face) for (const o of near(k)) if (fn[o].dot(fn[k]) > 0.45 && inward(o) > 0) face.add(o);   // (a skewed edge turns at least 65°)
     const Q = P;
     for (const k of face) cut.add(src[k]);
     // the slab's edges carry the dark conductive seal (left in skin paint, the few mm that stand proud glint in the key light)
     const out = shell.filter((k) => !face.has(k) && inward(k) < -0.5).sort((a, b) => area(b) - area(a))[0];
     if (out !== undefined) {
-      const skin = new Set([out]); for (const k of skin) for (const o of near(k)) if (!face.has(o) && fn[o].dot(fn[k]) > 0.35) skin.add(o);
+      const skin = new Set([out]); for (const k of skin) for (const o of near(k)) if (!face.has(o) && fn[o].dot(fn[k]) > 0.45) skin.add(o);
       for (const k of shell) if (!face.has(k) && !skin.has(k)) { cut.add(src[k]); edge.tri(...T[k].map((i) => P[i])); }
     }
     const I = { P: Q, T: [...face].map((k) => T[k]), fn: [...face].map((k) => fn[k]) }, box = new THREE.Box3();
