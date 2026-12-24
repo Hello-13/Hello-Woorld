@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { Kit, plateYZ, turned, chamferBox, screw } from '../../engine/kit.js';
 import { F } from './materials.js';
+import { plateXY } from './hardware.js';
 
 const HALF_PI = Math.PI / 2;
 
@@ -153,6 +154,20 @@ export function buildInterior(ctx) {
     }, K((k) => {
       k.add('panel', slopedBox(5.02, 6.22, -0.03, 0.285, -0.03, yT(6.22) - 0.005, s * 0.39, 0.13));
       k.box('panel', 1.2, 0.012, 0.008, [X(5.62), (0.285 + yT(6.22)) / 2 + 0.002, s * 0.327], [0, 0, -Math.atan2(yT(6.22) - 0.285, 1.2)], 0.002);
+      // side panels: framed kick panels on quarter-turn screws (one louvred for cooling air), a scuff rail along the floor,
+      // and on the hidden outboard side the box's stiffeners and wire loom
+      const yS = (sb) => 0.285 + ((yT(6.22) - 0.29) * (sb - 5.02)) / 1.2;
+      for (const [a, b, vent] of [[5.05, 5.42, 0], [5.44, 5.82, 1], [5.84, 6.19, 0]]) {
+        const h0 = yS(a) - 0.022, h1 = yS(b) - 0.022, zi = s * 0.3235, out = plateXY([[X(a), 0.0], [X(b), 0.0], [X(b), h1], [X(a), h0]], [[[X(a) - 0.012, 0.012], [X(b) + 0.012, 0.012], [X(b) + 0.012, h1 - 0.012], [X(a) - 0.012, h0 - 0.012]]], 0.003, 0.0008);
+        k.add('panelFace', out, [0, 0, zi]);
+        k.bolts('steel', [[a + 0.006, 0.006], [b - 0.006, 0.006], [a + 0.006, h0 - 0.006], [b - 0.006, h1 - 0.006], [(a + b) / 2, 0.006], [(a + b) / 2, (h0 + h1) / 2 - 0.006], [a + 0.006, h0 / 2], [b - 0.006, h1 / 2]].map(([q, y]) => [X(q), y, zi - s * 0.0014]), 0.0032, s > 0 ? '-z' : 'z', screw);
+        if (vent) for (let i = 0; i < 9; i++) k.box('black', 0.2, 0.007, 0.004, [X((a + b) / 2), 0.045 + i * 0.013, zi + s * 0.0005], [-s * 0.5, 0, 0], 0.001);
+        else k.box('label', 0.05, 0.014, 0.0008, [X(b - 0.06), h1 * 0.72, zi], null, 0.0002);
+      }
+      k.box('steel', 1.18, 0.012, 0.003, [X(5.62), -0.018, s * 0.3235], null, 0.0008);
+      for (let i = 0; i < 6; i++) { const q = 5.08 + i * 0.216, h = yS(q) - 0.01; k.box('panelFace', 0.012, h, 0.01, [X(q), h / 2, s * 0.457], null, 0.002); }
+      k.box('panelFace', 1.18, 0.012, 0.01, [X(5.62), 0.12, s * 0.457], null, 0.002);
+      k.tube('harness', [[X(5.06), 0.15, s * 0.46], [X(5.4), 0.145, s * 0.46], [X(5.8), 0.155, s * 0.46], [X(6.19), 0.15, s * 0.46]], 0.007, 8);
       const lean = -Math.atan2(yT(6.22) - 0.285, 1.2), y0 = (sb) => 0.285 + ((yT(6.22) - 0.29) * (sb - 5.02)) / 1.2;
       let sb = 5.44;
       for (const [row, len] of LAYOUT[s][0]) {

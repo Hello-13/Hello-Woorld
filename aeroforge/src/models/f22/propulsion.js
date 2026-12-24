@@ -12,11 +12,13 @@ import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab, hinge, toothedGrid, rectTube } from './util.js';
 import { kitGroup, along, flapBack, engineControl, bleedPlenum } from './fittings.js';
+import { raw, engineMounts, centrifugalPump, ductHoops, wallRibs } from './details.js';
 import { ductLiner, ductFinish, lipNose } from './inlet.js';
 
 const { X, lerp, EM } = FR;
 const SM = FR.M;              // fuselage station map (FR.M; the name M is the shared materials here)
 
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const mirrorPts = (ring) => ring.map((p) => [p[0], p[1], -p[2]]).reverse();
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -91,7 +93,11 @@ export function buildPropulsion(ctx) {
         system: 'Skin & fairings', skin: true, material: 'Composite grille frame with angled slats, saw-tooth edges', mass: 4,
         explode: [0.3, 1.6, 1.5 * side],
         desc: 'Fixed grilles on the spine just behind the canopy let out the air that has passed through the air-cooled fuel coolers beneath them (T.O. 00-105E-9 calls them the ACFC exhaust doors); the model also leads the inlet bleed out here, which is an assumption. The T.O. notes that the inlet bleed doors of early aircraft were eliminated from aircraft 02-028 on.',
-      }, [mesh(frame, F.door()), mesh(merge(slats), F.ductDark())]);
+      }, [mesh(frame, F.door()), mesh(merge(slats), F.ductDark()), kitGroup((k) => {
+        // under the frame: the raked vanes that turn the cooling air aft, between two side rails
+        const zm = (AC.z0 + AC.z1) / 2, wv = AC.z1 - AC.z0 - 0.09;
+        for (let j = 1; j < 14; j++) { const s = lerp(s0 + 0.09, s1 - 0.09, j / 14), y = FR.topAt(s, zm) - 0.024, roll = Math.atan2(FR.topAt(s, zm + 0.1) - FR.topAt(s, zm - 0.1), 0.2); k.at(X(s), y, side * zm, [-side * roll, 0, 0], () => k.box('laminateRib', 0.03, 0.003, wv, null, [0, 0, 0.6], 0.001)); }
+      })]);
     }
     P(`Serpentine inlet duct (${R})`, {
       system: 'Propulsion', material: 'Composite duct with radar-absorbent lining', mass: 160,
@@ -259,7 +265,7 @@ export function buildPropulsion(ctx) {
       // (its top kept 2 cm under the aft deck, which slopes down over the nozzles)
       for (const [s, k, w, h] of [[EM(17.18), 2, 0.99, 0.99], [EM(17.28), 2.6, 0.99, 0.94], [EM(17.4), 3.6, 0.98, 0.8], [S_CONV, 6, 0.96, 0.66]]) tr.push(FR.superRing(sx(s), zc, yc, w, h, 28, k).map(([x, y, z]) => [x, Math.min(y, FR.topAt(FR.SN - x, Math.abs(z)) - 0.02), z]));
       const trans = FR.gridSurface(tr, { closed: true, uv: 'n' });
-      const walls = [], seals = [];
+      const walls = [], seals = [], ribs = [];
       const w0 = EM(17.5), w1 = EM(18.45);
       // underside of the upper external flap over the wall, 5 mm clear (the deck itself ahead of the flap)
       const under = (s, z) => {
@@ -277,6 +283,7 @@ export function buildPropulsion(ctx) {
         }
         const e = grid[grid.length - 1], q = e.map((p) => [FR.SN - p[0] + 0.004, p[1], p[2] - Math.sign(dz) * 0.018]);
         seals.push(FR.pipe([q[0], q[1], q[2]], 0.009, 6, 4), FR.pipe([q[2], q[3], q[4]], 0.009, 6, 4));
+        ribs.push(wallRibs(grid, Math.sign(dz)).geo);
         walls.push(slab(grid, () => [0, 0, dz > 0 ? -0.04 : 0.04], new THREE.Vector3(0, 0, Math.sign(dz))));
       }
       // fixed convergent flaps set the throat; the divergent (vectoring) flaps swing about the throat;
@@ -343,7 +350,7 @@ export function buildPropulsion(ctx) {
         system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) and nickel alloy, ceramic-coated hot walls', mass: 170,
         explode: [-2.2, 0.75, 0.85 * side],
         desc: 'The fixed part of the 2-D nozzle: a transition duct that turns the round augmentor exit into a rectangle, and flat sidewalls 1.0 m apart that carry the flap hinges. The nozzle ends between the tail booms, which, with the flat sides and the rectangular exit, shield the hot turbine from view.',
-      }, [mesh(trans, F.nozzleIn()), mesh(planUV(merge(walls), true), F.nozzleWall()), mesh(merge(seals), F.black())]);
+      }, [mesh(trans, F.nozzleIn()), raw(ductHoops(tr, (p) => FR.topAt(FR.SN - p.x, Math.abs(p.z)) - 0.007), F.nozzleRib()), raw(merge(ribs), F.nozzleRib()), mesh(planUV(merge(walls), true), F.nozzleWall()), mesh(merge(seals), F.black())]);
       tp.userData.part.thermalRole = 'nozzle';
       const convBack = new THREE.Group();
       for (const sgn of [1, -1]) cold(convBack, sgn, S_CONV, 0.355, S_THR, 0.245, { nl: 12, nx: 4, hinge: [0.03, 0.97], r: 0.011 });
@@ -351,7 +358,7 @@ export function buildPropulsion(ctx) {
         system: 'Propulsion', material: 'Cooled nickel-alloy flaps', mass: 70,
         explode: [-2.45, -0.75, 0.85 * side],
         desc: 'Upper and lower convergent flaps squeeze the flow down to the throat, the narrowest point, where it reaches the speed of sound. The throat area is fully variable: it opens up for afterburner, when the hotter, larger-volume gas needs more room.',
-      }, [mesh(merge([conv(1), conv(-1)]), F.nozzleIn()), convBack]);
+      }, [mesh(planUV(merge([conv(1), conv(-1)])), F.nozzleHot()), convBack]);
       cv.userData.part.thermalRole = 'nozzle';
       const dv = P(`Nozzle divergent (vectoring) flaps (${R})`, {
         system: 'Propulsion', material: 'Burn-resistant titanium (Alloy C) and nickel flaps, chevron trailing edges', mass: 150,
@@ -450,7 +457,6 @@ export function buildPropulsion(ctx) {
         desc: 'On the front of the engine gearbox: the main fuel pump raises the fuel delivered by the airframe boost pumps to injection pressure, and the metering unit, set by the FADEC, meters it to the combustor\'s fuel manifold. The same fuel first cools the engine oil.',
       }, mesh(merge(f), F.boxLight()));
       const a = [];
-      a.push(FR.cylX(G1 + 0.11, gy, zc, 0.22, 0.065, 0.065, 14));                                                 // augmentor pump on the gearbox's aft face
       a.push(FR.pipe([[G1 + 0.22, gy, zc], [13.2, yc - 0.635, zc + side * 0.05], [EM(15.55), yc - 0.6, zc + side * 0.05], [EM(15.75), yc - 0.56, zc]], 0.018, 6, 20));
       a.push(tor(0.556, 0.012, EM(15.75), 40));                                                  // zone manifold in the case / liner gap
       for (let k = 0; k < 3; k++) { const ang = Math.PI + (k - 1) * 0.5; a.push(FR.pipe([[EM(15.75), yc + Math.cos(ang) * 0.556, zc + Math.sin(ang) * 0.556 * side], [EM(15.8), yc + Math.cos(ang) * 0.48, zc + Math.sin(ang) * 0.48 * side]], 0.01, 5, 2)); }
@@ -458,7 +464,7 @@ export function buildPropulsion(ctx) {
         system: 'Propulsion', material: 'Centrifugal augmentor pump, three-zone fuel manifolds', mass: 30,
         explode: [-0.7, -1.2, 0.8 * side],
         desc: 'A separate pump on the back of the engine gearbox supplies the afterburner, whose demand is several times the dry flow. Fuel goes to three zones lit in sequence as the throttle moves through the afterburner range, feeding the injectors inside the curved augmentor vanes.',
-      }, mesh(merge(a), F.pipe()));
+      }, [mesh(merge(a), F.pipe()), kitGroup((k) => k.at(X(G1 + 0.11), gy, zc, [0, Math.PI, 0], () => centrifugalPump(k, 0.22, 0.065)))]);
       const o = [];
       // (the tank sits just behind the fan face, ahead of the wiring runs that cross over the engine at s 12.15–12.3)
       // (outside the bay's fire-detector loop round the fan case, outboard of the data buses that run aft over the
@@ -490,20 +496,15 @@ export function buildPropulsion(ctx) {
       // mounts: forward trunnions either side of the fan case on the engine-bay frame (FR.ENGINE_MOUNTS: on its aft face at the
       // wing's mid titanium spar station, behind the main well), inboard into the keel web and outboard into the titanium boom; an aft
       // link at the augmentor up to the rear engine-bay frame lets the hot engine grow in length
-      const EMT = FR.ENGINE_MOUNTS, m = [];
+      const EMT = FR.ENGINE_MOUNTS;
       const sF = EMT.fwd, sA = EMT.aft;
-      m.push(FR.pipe([[sF, yc, zc + side * (E.rCase + 0.005)], [sF, yc, side * (EMT.boomZ - 0.005)]], 0.032, 8, 2));   // outboard trunnion to the boom
-      m.push(FR.pipe([[sF, yc, zc - side * (E.rCase + 0.005)], [sF, yc, side * 0.022]], 0.03, 8, 2));                  // inboard trunnion to the keel
-      for (const zz of [zc + side * (E.rCase + 0.03), side * (EMT.boomZ - 0.04), zc - side * (E.rCase + 0.025)]) m.push(new THREE.BoxGeometry(0.07, 0.11, 0.05).translate(X(sF), yc, zz));   // (not proud of the frame's forward face, the main well's aft wall)
       const ra = FR.mono(FR.F119_AUG.map(([r, s]) => [s, r]), sA), a45 = Math.PI / 4;
       const pa = [sA, yc + ra * Math.cos(a45) + 0.005, zc + side * ra * Math.sin(a45)];
-      m.push(FR.pipe([pa, [sA, EMT.aftY, zc + side * 0.3]], 0.024, 6, 2));
-      m.push(new THREE.BoxGeometry(0.08, 0.05, 0.12).translate(X(sA), EMT.aftY, zc + side * 0.3));
       P(`Engine mounts (${R})`, {
         system: 'Propulsion', material: 'Steel trunnions and links, titanium fittings', mass: 35,
         explode: [0.2, 1.0, 0.7 * side],
         desc: 'Trunnions either side of the fan case take thrust and vertical loads into the engine-bay structure — the keel web inboard and the titanium boom outboard — and an aft link at the augmentor, up to the rear engine-bay frame, lets the hot engine grow in length as it heats up. The engine drops out downward for change (arrangement approximate).',
-      }, mesh(merge(m), F.steel()));
+      }, engineMounts(side, { sF, sA, y: yc, zc, rCase: E.rCase, boomZ: EMT.boomZ, keelZ: 0.022, aft0: V3(X(pa[0]), pa[1], pa[2]), aft1: V3(X(sA), EMT.aftY + 0.02, zc + side * 0.3) }));
       // dual-channel FADEC on the lower outboard side of the case, with its harness up the side and along the case
       const th = side > 0 ? 0.542 : Math.PI - 0.542;
       const fy = yc - 0.33, fz = zc + side * 0.55;

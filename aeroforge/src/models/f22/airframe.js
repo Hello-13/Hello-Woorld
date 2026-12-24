@@ -8,6 +8,8 @@ import { mesh } from '../../engine/assembly.js';
 import { wingPanel, wingPoint, mirrorZ, naca00, mergeGeometries } from '../../engine/geometry.js';
 import { F } from './materials.js';
 import * as FR from './frame.js';
+import { aftBoom, raw, doorFittings } from './details.js';
+import { kitGroup } from './hardware.js';
 import { sparPosts, ribEdges, hingeFace } from './fittings.js';
 import { merge, rectTube, dedupe, frameBand, ribbedPlate, contourBulkhead, polySDF, slab, hinge, ribPlate, sparWeb, mirror, toothedGrid } from './util.js';
 
@@ -446,13 +448,14 @@ export function buildAirframe(ctx) {
     const zAt = (s, u) => { const zs = FR.bottomSamples(s); return lerp(zs[q0 - 27], zs[q1 - 27], u); };
     const grid = toothedGrid((s, u) => [X(s), -FR.bD(s) - 0.002, side * zAt(s, u)], st, { width: 1.02 });
     const door = slab(grid, () => [0, 0.025, 0], V(0, -1, 0));
-    const seams = [];
-    for (const s of [s0 + 0.02, (s0 + s1) / 2, s1 - 0.02]) seams.push(new THREE.BoxGeometry(0.03, 0.012, 1.0).translate(X(s), -FR.bD(s) + 0.012, side * 0.8));
+    // (hinge arms along the inboard edge, latches along the outboard one, on the door's inner face)
+    const edge = (u, n) => [...Array(n).keys()].map((i) => { const q = lerp(s0 + 0.2, s1 - 0.2, i / (n - 1)); return V(X(q), -FR.bD(q) + 0.024, side * zAt(q, u)); });
+    const fit = kitGroup((k) => doorFittings(k, edge(0.035, 5), edge(0.965, 9), 0.009, true));
     P(`Engine-change door (${R})`, {
       system: 'Skin & fairings', skin: true, material: 'Titanium / composite door on quick-release hinges and latches', mass: 70,
       explode: [-0.4, -1.9, 0.45 * side],
       desc: 'A large door under each engine bay, saw-toothed fore and aft. To change an F119 the door is opened, the engine is lowered straight down onto a trailer and a spare is raised in; the axially split case and colour-coded harnesses keep the job short (layout approximate).',
-    }, [mesh(door, F.door()), mesh(merge(seams), F.tiDull())]);
+    }, [mesh(door, F.door()), fit]);
   }
 
   // ================================================================== primary structure
@@ -648,22 +651,15 @@ export function buildAirframe(ctx) {
   }
   // EB-welded titanium aft booms, beside the engines and nozzles, that carry the vertical tails and the stabilator pivots
   for (const side of [1, -1]) {
-    const g = [];
-    const rings = [];
     const BZ = 1.55;
     // the box section tapers in depth aft, staying inside the boom skin as it thins toward the stabilator
     const boomTop = (s) => Math.min(0.3, FR.upperB(s, BZ + 0.12) - 0.035), boomBot = (s) => Math.max(-0.2, -FR.bD(s) + 0.05);
-    const ring = (s, dw = 0, dh = 0) => FR.superRing(X(s), side * BZ, (boomTop(s) + boomBot(s)) / 2, 0.2 + dw, boomTop(s) - boomBot(s) + dh, 12, 6);
-    for (const s of [12.1, 12.6, 13.6, 14.6, 15.6, 16.6, 17.33]) rings.push(ring(s));
-    g.push(FR.gridSurface(rings, { closed: true }));
-    // machined forward, middle and end frames that the isogrid panels are welded to
-    const frames = [];
-    for (const s of [12.13, 14.6, 17.3]) frames.push(FR.gridSurface([ring(s - 0.03, 0.025, 0.02), ring(s + 0.03, 0.025, 0.02)], { closed: true, uv: 'n' }));
+    const B = aftBoom(side, { s0: 12.1, s1: 17.33, z: BZ, w: 0.2, top: boomTop, bot: boomBot });
     P(side > 0 ? 'Aft boom (right)' : 'Aft boom (left)', {
       system: 'Structure', material: 'Ti-6Al-4V isogrid panels electron-beam welded to machined frames (90+ pieces per ship set)', mass: 310,
       explode: [-1.9, 0.25, 1.15 * side],
       desc: 'Box-section titanium booms outboard of each engine carry the vertical tail and stabilator; the aft fuselage is 55 % titanium because the booms run beside the hot nozzles. Aerojet robotically electron-beam welded integrally stiffened isogrid panels to machined forward, middle and end frames — about 3,600 in (91 m) of welds per ship set instead of fasteners.',
-    }, [mesh(merge(g), F.isogrid()), mesh(merge(frames), F.ti())]);
+    }, [raw(B.sheet, F.tiDull()), raw(B.rib, F.tiDull()), raw(B.frame, F.ti()), raw(B.weld, F.heat()), B.kit]);
   }
 
   // ================================================================== wings

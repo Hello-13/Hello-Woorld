@@ -102,7 +102,9 @@ export function buildFighter() {
   buildAccess(ctx);
   refitAll(A.parts);             // the boxed equipment becomes real units, each inside its own envelope (f22/refits.js)
   applyFinish(attitude, A.parts);        // paint, sealant bands, seams and fasteners over every outer skin (f22/finish.js)
-  backDoors(A.parts, /(bay doors?|gear doors?|gear inboard door|AMAD.*door)( \(|$)/);
+  backDoors(A.parts, /(bay doors?|gear doors?|gear inboard door|AMAD.*door|Engine-change door|Countermeasure bay door|Arresting hook door|AMAD & FADEC access panels)( \(|$)/);
+  backDoors(A.parts, /^Main gear strut door/, () => [-1, 0, 0]);
+  backDoors(A.parts, /^(Inlet bypass door|Gun-port door|Air-refuelling door|APU inlet & exhaust doors|Engine-bay upper access panels|Fuel-cooler exhaust grille)/, () => [0, -1, 0]);
   backSkins(A.parts, /^(Forward fuselage skin|Mid-fuselage upper skin|Aft fuselage (upper|lower) skin|Intake trunk|Caret inlet cowl|Radome|Wing skin|Vertical tail)/);   // laminate, stiffeners and frame lands on their inner faces (f22/tanks.js)
   // equipment is built from open shells as well as solids (tank panels, spar boxes, engine cases): draw both faces, so
   // that nothing taken out of the jet can be seen through from behind. The skins have real insides instead.

@@ -3,7 +3,7 @@
 // is representative of the class of hardware.
 
 import * as THREE from 'three';
-import { turned } from '../../engine/kit.js';
+import { turned, screw } from '../../engine/kit.js';
 import { along, kitGroup, lug, plateXY, pin, union } from './hardware.js';
 
 const HP = Math.PI / 2, V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -70,6 +70,11 @@ export function proxSensor(k, l, h, w) {
 export function switchPanel(k, t, h, w, rows, cols, gauge = false) {
   k.box('boxLight', t, h, w, null, null, 0.004);
   k.box('panelFace', 0.002, h * 0.92, w * 0.92, [t / 2, 0, 0], null, 0.0008);
+  // back: a terminal cover on screws, one connector and the clamped harness into it
+  k.box('box', 0.006, h * 0.72, w * 0.8, [-t / 2 - 0.001, 0, 0], null, 0.002);
+  k.bolts('steel', [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0]].map(([a, b]) => [-t / 2 - 0.0035, a * h * 0.31, b * w * 0.35]), 0.0026, '-x', screw);
+  for (const y of [0.16, 0, -0.16]) k.box('box', 0.003, h * 0.05, w * 0.42, [-t / 2 - 0.004, y * h, w * 0.08], null, 0.0012);
+  k.connector([-t * 0.1, -h / 2 + 0.001, -w * 0.24], 0.007, { rot: [0, 0, -HP], cable: 0.012, wire: 'harness' });
   k.bolts('steel', [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [t / 2 + 0.001, a * h * 0.43, b * w * 0.43]), 0.003, 'x');
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const y = h * (0.26 - (rows > 1 ? (0.5 * r) / (rows - 1) : 0.2)), z = w * (cols > 1 ? -0.3 + (0.6 * c) / (cols - 1) : 0), x = t / 2 + 0.001;

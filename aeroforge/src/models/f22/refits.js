@@ -70,6 +70,9 @@ const powerCentre = (dir) => (k, l, h, w) => facing(k, dir, l, h, w, (L, H, W) =
     const n = Math.max(2, Math.floor(W / 0.06)), r = Math.min(0.014, H * 0.13);
     for (let i = 0; i < n; i++) { const z = -W * 0.34 + (W * 0.68 * i) / (n - 1); k.connector([b / 2 + 0.003, -H * 0.2, z], i % 2 ? r * 0.75 : r, { cable: 0.004, wire: 'wireOrange' }); }
     for (let i = 0; i < 3; i++) { const z = -W * 0.22 + i * W * 0.22; k.box('black', 0.02, 0.026, 0.02, [b / 2 + 0.012, H * 0.2, z], null, 0.003); k.bolts('copper', [[b / 2 + 0.022, H * 0.2, z]], 0.0045, 'x', bolt); }
+    // back: a beaded panel on rivets, and its four shock mounts
+    k.box('boxLight', 0.004, H * 0.8, W * 0.84, [-b / 2 - 0.001, 0, 0], null, 0.0015); for (const y of [0.24, 0, -0.24]) k.box('boxLight', 0.004, H * 0.07, W * 0.72, [-b / 2 - 0.004, y * H, 0], null, 0.0019);
+    for (const u of [1, -1]) for (const v of [1, -1]) { k.add('rubber', turned([[-b / 2 - 0.006, 0], [-b / 2 - 0.006, 0.008], [-b / 2, 0.01], [-b / 2, 0]], 20), [0, u * H * 0.42, v * W * 0.45]); k.bolts('steel', [[-b / 2 - 0.0055, u * H * 0.42, v * W * 0.45]], 0.0024, '-x'); }
     k.box('yellow', 0.0012, 0.018, W * 0.3, [b / 2 + 0.0042, H * 0.36, 0], null, 0.0003);                                      // high-voltage warning plate
   });
 });
@@ -188,6 +191,13 @@ const generator = (k, r0, r1, l) => {
   for (const z of [-0.26, 0, 0.26]) { k.bolts('copper', [[-L * 0.1, R * 1.23, z * R]], 0.0045, 'y'); k.tube('wireOrange', [[-L * 0.1, R * 1.25, z * R], [-L * 0.3, R * 1.32, z * R], [-L * 0.75, R * 1.24, z * R * 0.8]], 0.0065, 8); }
   for (const z of [1, -1]) k.connector([L * 0.35, -R * 0.55, z * R * 0.75], 0.007, { rot: [0, -z * HP, 0], cable: 0 });
   k.box('label', l * 0.22, 0.001, R * 0.6, [L * 0.42, R * 1.002, 0], null, 0.0002);
+  // end bell: bearing cap, radial ribs, perimeter screws, oil-cooling ports
+  k.at(L, 0, 0, () => {
+    k.add('machined', turned([[-0.002, R * 0.3], [0.008, R * 0.3], [0.01, R * 0.26], [0.01, R * 0.1], [0.006, R * 0.08], [0.006, 0]])); k.boltRing('steel', 6, R * 0.22, 0.0095, 0.0026);
+    for (let i = 0; i < 10; i++) k.at(0, 0, 0, [(i / 10) * Math.PI * 2, 0, 0], () => k.box('castMg', 0.01, R * 0.56, 0.005, [0.003, R * 0.58, 0], null, 0.001));
+    k.add('castMg', turned([[-0.002, R * 0.86], [0.006, R * 0.86], [0.006, R * 0.97], [-0.002, R * 0.97]])); k.boltRing('steel', 14, R * 0.915, 0.0055, 0.0028);
+    for (const z of [0.5, -0.5]) k.add('steel', turned([[0, R * 0.1], [0.012, R * 0.1], [0.012, R * 0.13], [0.022, R * 0.13], [0.022, 0]], 6), [0, -R * 0.42, z * R]);
+  });
 };
 /** Accumulator / gas bottle: domed ends, girth weld, saddle clamps, charging valve and gauge. */
 const bottleUnit = (metal) => (k, r0, r1, l) => {
@@ -224,7 +234,7 @@ const pad = (k, r0, r1, l) => { const R = Math.max(r0, r1); k.add('machined', tu
 
 const ROUND = [
   [/^Generator/, generator],
-  [/^Hydraulic pumps/, pump],
+  [/^Hydraulic pumps/, (k, a, b, l) => k.at(0, 0, 0, [0, Math.PI, 0], () => pump(k, a, b, l))],         // (their flange forward, on the AMAD)
   [/^PAO pump/, (k, a, b, l, i) => (l > Math.max(a, b) * 1.4 ? pump : pad)(k, a, b, l, i)],
   [/^(Hydraulic accumulators|Brake & emergency)/, bottleUnit('anodised')],
   [/^Automatic backup/, gasBottle('oxygen')],

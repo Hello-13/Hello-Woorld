@@ -59,7 +59,7 @@ function button(S, p, n, r, h) {
 const COMP = ['x', 'y', 'z'];
 /** Raise a bar w wide where the plane {axis ax = c} cuts surface W: its top h outside the surface, its sides `base` deep.
  *  free(i, j): whether an edge is the panel's rim; a bar stops 1.6 cm short of it, closed at the end. */
-function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r = 0.0036, keep = null, free = null }) {
+function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r = 0.0036, keep = null, free = null, clear = null }) {
   const K = COMP[ax], memo = new Map(), at = (i, j) => { const k = i < j ? i * 1e6 + j : j * 1e6 + i; if (!memo.has(k)) memo.set(k, P[i].clone().lerp(P[j], (c - P[i][K]) / (P[j][K] - P[i][K]))); return memo.get(k); };
   let run = pitch * 0.4;
   T.forEach((t, k) => {
@@ -67,7 +67,12 @@ function bars({ P, T, fn }, ax, c, { w, h, base, S, bolt = null, pitch = 0.05, r
     const q = [], rim = []; for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], da = P[a][K] - c, db = P[b][K] - c; if ((da < 0) !== (db < 0)) { q.push(at(a, b)); rim.push(!!free && free(a, b)); } }
     if (q.length !== 2 || (keep && !keep(q[0]))) return;
     const d = q[1].clone().sub(q[0]); let L = d.length(); if (L < 1e-4) return; d.normalize();
-    if (rim[0] || rim[1]) { const cut = 0.016; if (L < cut * (rim[0] + rim[1]) + 0.004) return; if (rim[0]) q[0] = q[0].clone().addScaledVector(d, cut); if (rim[1]) q[1] = q[1].clone().addScaledVector(d, -cut); L = q[0].distanceTo(q[1]); }
+    if (clear) {                                                                          // (stop short of the rim, whichever way it runs)
+      rim[0] = rim[1] = false; let a = 0, b = L;
+      while (a < b && !clear(q[0].clone().addScaledVector(d, a))) { a += 0.002; rim[0] = true; }
+      while (b > a && !clear(q[0].clone().addScaledVector(d, b))) { b -= 0.002; rim[1] = true; }
+      if (b - a < 0.003) return; q[1] = q[0].clone().addScaledVector(d, b); q[0] = q[0].clone().addScaledVector(d, a); L = b - a;
+    } else if (rim[0] || rim[1]) { const cut = 0.016; if (L < cut * (rim[0] + rim[1]) + 0.004) return; if (rim[0]) q[0] = q[0].clone().addScaledVector(d, cut); if (rim[1]) q[1] = q[1].clone().addScaledVector(d, -cut); L = q[0].distanceTo(q[1]); }
     const s = n.clone().cross(d); if (s.dot(AX[ax]) < 0) { q.reverse(); rim.reverse(); d.negate(); s.negate(); }
     const off = n.clone().multiplyScalar(h), dn = n.clone().multiplyScalar(-base), pt = (i, k2) => q[i].clone().add(off).addScaledVector(s, k2 * w), a0 = pt(0, -0.5), b0 = pt(1, -0.5), a1 = pt(0, 0.5), b1 = pt(1, 0.5);
     // (n = d × s… so a0, b0, b1, a1 is counter-clockwise seen from outside when s = n × d)
@@ -198,11 +203,11 @@ export function tankBody(geo, { ribs = 0.4, stringers = 0.17, depth = 0.012, cov
  * its fasteners, and co-cured ribs across and along. The inner face is found by walking out from the largest face that
  * looks into the airframe, over the door's bends but not its edges.
  */
-function doorPan(geo) {
+function doorPan(geo, toward = (p) => [0, 0.9 - p.y, -0.7 * p.z]) {
   const { P, T, fn, src } = weld(geo), cut = new Set(), E = new Map(), seen = new Uint8Array(T.length), area = (k) => { const [a, b, c] = T[k]; return P[b].clone().sub(P[a]).cross(P[c].clone().sub(P[a])).length() / 2; };
   T.forEach((t, k) => { for (let j = 0; j < 3; j++) { const a = t[j], b = t[(j + 1) % 3], q = a < b ? a * 1e6 + b : b * 1e6 + a; const e = E.get(q); if (e) e.push(k); else E.set(q, [k]); } });
   const near = (k) => T[k].flatMap((a, j) => { const b = T[k][(j + 1) % 3]; return E.get(a < b ? a * 1e6 + b : b * 1e6 + a).filter((o) => o !== k); });
-  const inward = (k) => { const p = P[T[k][0]]; return fn[k].dot(V(0, 0.9 - p.y, -0.7 * p.z).normalize()); };
+  const inward = (k) => { const p = P[T[k][0]]; return fn[k].dot(V(...toward(p)).normalize()); };
   const pan = new Soup(), edge = new Soup(), rib = new Soup(), bolt = new Soup();
   for (let s0 = 0; s0 < T.length; s0++) {
     if (seen[s0]) continue;
@@ -219,25 +224,30 @@ function doorPan(geo) {
       const skin = new Set([out]); for (const k of skin) for (const o of near(k)) if (!face.has(o) && fn[o].dot(fn[k]) > 0.45) skin.add(o);
       for (const k of shell) if (!face.has(k) && !skin.has(k)) { cut.add(src[k]); edge.tri(...T[k].map((i) => P[i])); }
     }
-    const free = (a, b) => E.get(a < b ? a * 1e6 + b : b * 1e6 + a).filter((k) => face.has(k)).length < 2;
+    const edges = []; for (const k of face) for (let j = 0; j < 3; j++) { const a = T[k][j], b = T[k][(j + 1) % 3]; if (E.get(a < b ? a * 1e6 + b : b * 1e6 + a).filter((o) => face.has(o)).length < 2) edges.push(new THREE.Line3(P[a], P[b])); }
+    const foot = V(0, 0, 0), clear = (p) => edges.every((e) => e.closestPointToPoint(p, true, foot).distanceTo(p) > 0.022);
     const I = { P: Q, T: [...face].map((k) => T[k]), fn: [...face].map((k) => fn[k]) }, box = new THREE.Box3();
     for (const t of I.T) { pan.tri(Q[t[0]], Q[t[1]], Q[t[2]]); for (const i of t) box.expandByPoint(Q[i]); }
     const size = box.getSize(V(0, 0, 0)), across = size.y > size.z ? 1 : 2, w = size.getComponent(across), small = size.x < 0.6;
     if (w < 0.1) continue;
     for (const [ax, pitch] of [[0, small ? 0.14 : 0.24], [across, small ? 0.13 : 0.18]]) {
       const n = Math.max(2, Math.round(size.getComponent(ax) / pitch));
-      for (let i = 1; i < n; i++) bars(I, ax, box.min.getComponent(ax) + (size.getComponent(ax) * i) / n + 1.7e-4, { w: ax ? 0.014 : 0.022, h: ax ? 0.006 : 0.009, base: ax ? 0.0065 : 0.0095, S: rib, free });
+      for (let i = 1; i < n; i++) bars(I, ax, box.min.getComponent(ax) + (size.getComponent(ax) * i) / n + 1.7e-4, { w: ax ? 0.014 : 0.022, h: ax ? 0.006 : 0.009, base: ax ? 0.0065 : 0.0095, S: rib, clear });
     }
     // the land: along every free edge of the inner face
+    // (mitred at every corner: `side` holds, per rim vertex, the inward directions of the two edges meeting there)
+    const side = new Map(), rim = (a, b) => !E.get(a < b ? a * 1e6 + b : b * 1e6 + a).some((o) => face.has(o) && !(T[o].includes(a) && T[o].includes(b) && [0, 1, 2].some((j) => T[o][j] === a && T[o][(j + 1) % 3] === b)));
+    for (const k of face) for (let j = 0; j < 3; j++) { const a = T[k][j], b = T[k][(j + 1) % 3]; if (!rim(a, b)) continue; const s = fn[k].clone().cross(Q[b].clone().sub(Q[a]).normalize()); for (const i of [a, b]) (side.get(i) || side.set(i, []).get(i)).push(s); }
+    const mitre = (i, s) => { const v = side.get(i); if (!v || v.length !== 2) return s; const m = v[0].clone().add(v[1]).normalize(); return m.multiplyScalar(1 / Math.max(0.35, m.dot(s))); };
     let run = 0.02;
     for (const k of face) for (let j = 0; j < 3; j++) {
       const a = T[k][j], b = T[k][(j + 1) % 3]; if (E.get(a < b ? a * 1e6 + b : b * 1e6 + a).some((o) => o !== k && face.has(o))) continue;
       const n = fn[k], d = Q[b].clone().sub(Q[a]), L = d.length(); if (L < 1e-4) continue; d.normalize();
-      const s = n.clone().cross(d), at = (p, u, h) => p.clone().addScaledVector(s, u).addScaledVector(n, h), W = 0.024, H = 0.004;
+      const s = n.clone().cross(d), ma = mitre(a, s), mb = mitre(b, s), at = (p, u, h) => p.clone().addScaledVector(p === Q[a] ? ma : mb, u).addScaledVector(n, h), W = 0.024, H = 0.004;
       rib.quad(at(Q[a], 0.003, H), at(Q[b], 0.003, H), at(Q[b], W, H), at(Q[a], W, H));
       rib.quad(at(Q[a], W, H), at(Q[b], W, H), at(Q[b], W, -0.002), at(Q[a], W, -0.002));
       rib.quad(at(Q[b], 0.003, H), at(Q[a], 0.003, H), at(Q[a], 0.003, -0.002), at(Q[b], 0.003, -0.002));
-      for (; run < L; run += 0.045) button(bolt, at(Q[a], W * 0.55, H).addScaledVector(d, run), n, 0.0034, 0.0016);
+      for (; run < L; run += 0.045) if (L > 0.03) button(bolt, Q[a].clone().addScaledVector(s, W * 0.55).addScaledVector(n, H).addScaledVector(d, Math.min(L - 0.014, Math.max(0.014, run))), n, 0.0034, 0.0016);
       run -= L;
     }
   }
@@ -249,11 +259,11 @@ function doorPan(geo) {
   return [mesh(toCreasedNormals(pan.geo(), 0.35), F.doorPan()), mesh(rib.geo(), F.doorRib()), mesh(bolt.geo(), F.doorBolt()), ...(edge.p.length ? [mesh(edge.geo(), F.doorSeal())] : [])];
 }
 /** Give every door its inner face (always drawn: gear and bay doors hang open on the ground). */
-export function backDoors(parts, names) {
+export function backDoors(parts, names, toward) {
   const skin = F.door();
   for (const p of parts) {
     if (!names.test(p.name)) continue;
     const doors = []; p.traverse((o) => { if (o.isMesh && o.material === skin) doors.push(o); });
-    for (const o of doors) for (const m of doorPan(o.geometry)) { m.userData.noSeams = true; m.userData.kit = true; o.add(m); }
+    for (const o of doors) for (const m of doorPan(o.geometry, toward)) { m.userData.noSeams = true; m.userData.kit = true; o.add(m); }
   }
 }

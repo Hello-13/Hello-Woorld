@@ -18,12 +18,14 @@ import { F } from './materials.js';
 import * as FR from './frame.js';
 import { tankBody } from './tanks.js';
 import { kitGroup, receptacle } from './fittings.js';
+import { raw, apuDucts, doorFittings, sphereAccumulator, pistonAccumulator, outflowValve, twinPad } from './details.js';
 import { merge, slab, hinge, mirror, toothedGrid, rectTube } from './util.js';
 
 const { X, mono, lerp, smooth, WM } = FR;
 const SM = FR.M;               // fuselage station map (FR.M; M is the shared materials here)
 /** Leading-edge-flap power drive unit at the wing root (airframe.js: z = SURF.lef[0] − 0.06, 10 % chord). */
 const lefPdu = () => FR.lefPduAt();
+const HALF_PI = Math.PI / 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 /** Route points clamped inside the fuselage skin (the re-laid-out outer mould line). */
 const inside = (pts, m = 0.03) => pts.map((p) => FR.inBody(p, m));
@@ -535,13 +537,12 @@ export function buildSystems(ctx) {
     const g = [];
     for (const pz of RT.pumpZ) {
       g.push(FR.cylX(AM.s1 + 0.11, AM.y + 0.005, z * pz, 0.18, 0.055, 0.05, 14));
-      g.push(box(AM.s1 + 0.02, AM.y + 0.005, z * pz, 0.04, 0.12, 0.12));                    // mounting pad on the AMAD
     }
     P(`Hydraulic pumps (${R} AMAD)`, {
       system: 'Hydraulics', material: 'Eaton PV3-115 variable-displacement piston pumps', mass: 32, count: 2,
       explode: [-0.1, -1.0, 1.0 * side],
       desc: `Engine-driven pumps on the aft face of the ${R} accessory drive pressurise ${side > 0 ? 'system A' : 'system B'} at 4,000 psi (27.6 MPa) — higher than the usual 3,000 psi, so actuators and lines can be smaller and lighter. Eaton's PV3-115 was qualified for this duty with an 8,000-hour design life; the number of pumps per AMAD is not published (two are drawn). The T.O. lists about 35 US gal of hydraulic fluid in the jet.`,
-    }, mesh(merge(g), F.hyd()));
+    }, [mesh(merge(g), F.hyd()), kitGroup((k) => k.at(X(AM.s1 + 0.01), AM.y + 0.005, z * (RT.pumpZ[0] + RT.pumpZ[1]) / 2, () => twinPad(k, 0.02, 0.06, RT.pumpZ[1] - RT.pumpZ[0])))]);
     const W = RT.wellWall;
     P(`Hydraulic reservoir (system ${S})`, {
       system: 'Hydraulics', material: 'Bootstrap (self-pressurising) piston reservoir on brackets from the well wall', mass: 15,
@@ -553,15 +554,15 @@ export function buildSystems(ctx) {
       system: 'Hydraulics', material: 'Nitrogen-charged steel accumulators on a bracket, with the pressure-filter manifold', mass: 10,
       explode: [0.2, -1.45, 0.3 * side],
       desc: `A gas-charged accumulator on system ${S} smooths pump ripple and supplies peak flow when several actuators move at once; a second one serves the flight controls, and the pressure-filter manifold beside them cleans the pump output (T.O. 00-105E-9 draws all three in the main wheel well).`,
-    }, mesh(merge([new THREE.SphereGeometry(0.075, 14, 10).translate(X(W.accS), W.accY, z * W.accZ), new THREE.SphereGeometry(0.06, 14, 10).translate(X(W.accS + 0.17), W.accY, z * W.accZ),
+    }, [kitGroup((k) => { k.at(X(W.accS), W.accY, z * W.accZ, [0, 0, HALF_PI], () => sphereAccumulator(k, 0.075)); k.at(X(W.accS + 0.17), W.accY, z * W.accZ, [0, 0, HALF_PI], () => sphereAccumulator(k, 0.06)); }), mesh(merge([
       box(W.accS + 0.085, W.accY, z * (W.accZ - 0.08), 0.3, 0.05, 0.03),
-      box(W.filS, W.filY, z * W.resZ, 0.12, 0.05, 0.1)]), F.steel()));
+      box(W.filS, W.filY, z * W.resZ, 0.12, 0.05, 0.1)]), F.steel())]);
   }
   P('Brake & emergency accumulator', {
     system: 'Hydraulics', material: 'Nitrogen-charged steel accumulator', mass: 6,
     explode: [0.2, -1.6, 0],
     desc: 'On a cross-beam between the keel longerons, between the main wheel wells, it holds a reserve of pressurised fluid for the wheel brakes if both pumps are lost; emergency gear extension uses air from the stored-energy system\'s bottles instead (T.O. 00-105E-9).',
-  }, mesh(merge([new THREE.CapsuleGeometry(0.06, 0.18, 4, 10).rotateZ(Math.PI / 2).translate(X(RT.brakeAcc[0]), RT.brakeAcc[1], 0), box(RT.brakeAcc[0], RT.brakeAcc[1] - 0.06, 0, 0.06, 0.04, 0.4)]), F.steel()));
+  }, [kitGroup((k) => k.at(X(RT.brakeAcc[0]), RT.brakeAcc[1], 0, () => pistonAccumulator(k, 0.3, 0.056))), mesh(box(RT.brakeAcc[0], RT.brakeAcc[1] - 0.06, 0, 0.06, 0.04, 0.4), F.steel())]);
   for (const side of [1, -1]) {
     const z = side, S = side > 0 ? 'A' : 'B';
     const W = RT.wellWall, g = [];
@@ -676,14 +677,12 @@ export function buildSystems(ctx) {
     // inlet duct from the upper inlet door down and aft to the compressor; exhaust up from the turbine to its door;
     // the turbine power module's exhaust down to the left lower wing root ("SES exhaust", T.O.)
     const [i0, i1] = A.inlet, [e0, e1] = A.exhaust;
-    const d = [rectTube([[(i0 + i1) / 2, FR.topAt((i0 + i1) / 2, -az) - 0.05, az + 0.08], [i1 + 0.02, FR.topAt(i1, -az) - 0.1, az + 0.06], [A.s0 + 0.04, ay + 0.17, az], [A.s0 + 0.08, ay + 0.13, az]], 0.09, 0.16, { n: 10, up: [0, 0, 1] })];
-    d.push(FR.pipe([[A.s1 - 0.02, ay, az], [A.s1 + 0.02, ay + 0.06, az - 0.01], [(e0 + e1) / 2 + 0.12, FR.topAt((e0 + e1) / 2 + 0.12, -az) - 0.11, az + 0.03], [(e0 + e1) / 2 + 0.08, FR.topAt((e0 + e1) / 2 + 0.08, -az) - 0.075, az + 0.03]], 0.065, 12, 10));   // (ending just under the skin, at the exhaust door)
-    d.push(FR.pipe([[A.s0 + 0.03, ay + 0.1, az + 0.12], [A.s0 + 0.12, ay - 0.08, az - 0.12], [A.SESX[0] - 0.05, A.SESX[1] + 0.05, A.SESX[2] + 0.06], [A.SESX[0], A.SESX[1], A.SESX[2]]], 0.03, 8, 16));
+    const D = apuDucts(A, FR.topAt);
     P('APU inlet & exhaust ducts', {
       system: 'Electrical', material: 'Titanium exhaust ducts, composite inlet duct', mass: 8,
       explode: [0.2, 1.3, -1.75],
       desc: 'A 450 hp turbine needs its own air: a short duct from a flush inlet door in the upper surface of the left wing root down to the compressor, and a titanium exhaust duct up to a door just behind it, where crews see it open on the ground. A small duct takes the turbine power module\'s exhaust down to a port in the lower wing root, the "SES exhaust" the T.O. warns is extremely hot during APU starts (positions from the T.O. panel maps, routing approximate).',
-    }, mesh(merge(d), F.tiDull()));
+    }, [raw(D.scoop, F.composite()), raw(D.lip, F.alu()), raw(D.rib, F.laminateRib()), raw(D.exhaust, F.hotDS()), raw(D.seg, F.tiDull()), raw(D.clamp, F.steel()), D.kit]);
     const dIn = slab(toothedGrid((sv, u) => { const zz = -lerp(1.56, 1.84, u); return [X(sv), FR.topAt(sv, Math.abs(zz)) + 0.003, zz]; }, [i0, (i0 + i1) / 2, i1], { width: 0.28 }), () => [0, -0.015, 0], V(0, 1, 0));
     // exhaust door: the diamond in the NAWDC top view
     const dm = (e0 + e1) / 2, dpt = ([sv, zz]) => [X(sv), FR.topAt(sv, Math.abs(zz)) + 0.003, zz];
@@ -692,7 +691,10 @@ export function buildSystems(ctx) {
       system: 'Skin & fairings', skin: true, material: 'Composite flush doors, saw-tooth edges', mass: 3, count: 2,
       explode: [0.2, 1.75, -2.05],
       desc: 'Flush doors in the upper surface of the left wing root keep both APU openings closed, and stealthy, except while the APU runs: the saw-toothed inlet door (T.O. panel #4263) and the diamond-shaped exhaust door behind it (#4289). The T.O. warns that their edges are very sharp and the exhaust very hot; the doors are worked by air from the stored-energy system.',
-    }, mesh(merge([dIn, dEx]), F.door()));
+    }, [mesh(merge([dIn, dEx]), F.door()), kitGroup((k) => {
+      const at = (sv, zz) => V(X(sv), FR.topAt(sv, Math.abs(zz)) - 0.013, zz);
+      doorFittings(k, [at(i0 + 0.12, -1.825), at(i1 - 0.12, -1.825), at(dm - 0.05, -1.7), at(dm + 0.05, -1.7)], [at(i0 + 0.12, -1.58), at((i0 + i1) / 2, -1.58), at(i1 - 0.12, -1.58), at(dm, -1.49)]);
+    })]);
     // stored-energy system under the upper panel between the engines (T.O. panel #4336): two high-pressure air
     // bottles and a fuel bottle, a start / control valve, and lines forward over the left duct to the turbine power
     // module on the APU's gearbox
@@ -850,8 +852,7 @@ export function buildSystems(ctx) {
     }
     d.push(FR.pipe([[sR, -0.14, NA[0]], [sR - 0.01, -0.15, 0.6], [5.35, -0.15, 0.645], [4.7, -0.15, 0.645], [4.45, -0.1, 0.54], [4.3, -0.09, 0.5], [3.3, -0.09, 0.47], [FR.AV_BAY.s1 + 0.01, -0.1, 0.42]], 0.03, 8, 40));
     {
-      const v = [new THREE.CylinderGeometry(0.075, 0.075, 0.06, 18).rotateZ(Math.PI / 2).translate(X(SM(6.94)), 0.1, 0.3)];
-      v.push(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 14).rotateZ(Math.PI / 2).translate(X(SM(6.94)), 0.1, -0.3));
+      const v = [], valves = kitGroup((k) => { k.at(X(SM(6.94)) - 0.03, 0.1, 0.3, () => outflowValve(k, 0.075)); k.at(X(SM(6.94)) - 0.03, 0.1, -0.3, () => outflowValve(k, 0.05)); });
       v.push(FR.boxS(SM(6.95), 0.0, -0.3, 0.05, 0.08, 0.07));
       // canopy-seal air: from the regulator up the bulkhead to the sill
       // (behind the aft pressure bulkhead and outboard of the tub's side wall, through the bulkhead to the sill)
@@ -861,7 +862,7 @@ export function buildSystems(ctx) {
         system: 'Environmental control', material: 'Pressure-regulating outflow valve, safety valve, canopy-seal pressure regulator', mass: 6,
         explode: [-0.6, 1.0, 0],
         desc: 'Conditioned air flows into the cockpit and out through this outflow valve on the aft pressure bulkhead, which opens and closes to hold the cabin-pressure schedule; a regulator beside it feeds air to inflate the canopy seal against the sill (positions approximate).',
-      }, [mesh(merge(v), F.boxLight()), mesh(merge(l), F.pipe())]);
+      }, [valves, mesh(merge(v), F.boxLight()), mesh(merge(l), F.pipe())]);
     }
     P('Cockpit & avionics air ducts', {
       system: 'Environmental control', material: 'Composite and aluminium ducting', mass: 15,

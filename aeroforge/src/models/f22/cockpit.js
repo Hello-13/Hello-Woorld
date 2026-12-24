@@ -8,6 +8,7 @@ import { F } from './materials.js';
 import * as FR from './frame.js';
 import { merge, slab } from './util.js';
 import { kitGroup, along, gearHandle } from './fittings.js';
+import { canopyActuator, jettisonMotor, canopyPanel, jettisonHandle } from './details.js';
 import { pilotMeshes } from './pilot.js';
 import { buildInterior } from './cockpitInterior.js';
 import { buildSeat, TILT as SEAT_TILT } from './seat.js';
@@ -163,16 +164,14 @@ export function buildCockpit(ctx) {
       desc: 'The transparency is bonded into a low sill frame with no bow frame across the pilot\'s view. When the canopy locks, a seal inflates against the sill to hold cockpit pressure; for ejection the whole canopy and frame are jettisoned by rocket motors.',
     }, [mesh(merge(g), F.canopyFrame()), mesh(merge(band), F.door())]);
     P = (n, i, o) => P0(n, i, o, blk);       // from here on: the cockpit block
-    const a = [];
-    a.push(FR.pipe([[6.62, 0.2, 0], [6.8, 0.58, 0]], 0.035, 8, 4));
-    a.push(box(6.86, 0.6, 0, 0.12, 0.05, 0.26));
-    for (const side of [1, -1]) a.push(FR.cylX(6.9, 0.56, side * 0.12, 0.08, 0.025, 0.025, 10));
-    for (const side of [1, -1]) a.push(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 10).rotateZ(Math.PI / 2 - 0.5).translate(X(6.79), 0.44, side * 0.32));   // on the tub's aft wall
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const act = canopyActuator(V(X(6.62), 0.2, 0), V(X(6.84), 0.575, 0), { x: X(6.86), y: 0.592, w: 0.3 });
+    const jet = kitGroup((k) => { for (const s of [1, -1]) k.at(X(6.79), 0.44, s * 0.32, [0, 0, Math.PI / 2 + 0.5], () => jettisonMotor(k, 0.2, 0.03)); });   // on the tub's aft wall
     P('Canopy actuator & jettison rockets', {
       system: 'Crew systems', material: 'Electro-mechanical actuator, aft hinge, solid-propellant jettison motors', mass: 15,
       explode: [0, 2.7, 0],
       desc: 'The canopy hinges at the back and an actuator behind the seat raises it for entry. In an ejection, small rocket motors throw the canopy clear a fraction of a second before the seat fires.',
-    }, mesh(merge(a), F.canopyFrame()));
+    }, [act, jet]);
   }
 
   // ------------------------------------------------------------------ interior (cockpitInterior.js) and the seat (seat.js)
@@ -212,14 +211,15 @@ export function buildCockpit(ctx) {
       explode: [0.7, 1.05, -0.6],
       desc: 'On the left of the main panel, below the left display. Its wheel-shaped knob can be told apart by feel; weight-on-wheels interlocks stop it raising the gear while the jet is on the ground, and a light in the grip shows when the gear disagrees with the handle (position approximate).',
     }, gh);
-    const cj = [box(5.92, 0.3, -0.4, 0.18, 0.02, 0.1)];
-    cj.push(box(5.0, 0.2, -0.42, 0.04, 0.05, 0.02));                                                       // on the console's front face
-    cj.push(FR.pipe([[4.99, 0.2, -0.41], [4.94, 0.24, -0.4], [4.94, 0.29, -0.4], [4.99, 0.33, -0.41]], 0.008, 5, 8));
+    const cj = kitGroup((k) => {
+      k.at(X(5.92), 0.309, -0.4, () => canopyPanel(k, 0.18, 0.1));
+      k.at(X(5.02) + 0.001, 0.2, -0.4, () => jettisonHandle(k));                                          // on the console's front face
+    });
     P('Canopy & emergency jettison controls', {
       system: 'Crew systems', material: 'Canopy open / close switch, canopy jettison T-handle, stores-jettison button', mass: 1,
       explode: [0.4, 1.45, -0.85],
       desc: 'The canopy switch on the left console raises and lowers it for entry; the yellow canopy-jettison handle blows it off with the jettison motors for a ground egress, and an emergency button jettisons any external stores (positions approximate).',
-    }, [mesh(merge([cj[0]]), F.boxLight()), mesh(merge(cj.slice(1)), F.yellow())]);
+    }, cj);
   }
 
   // ------------------------------------------------------------------ pilot
