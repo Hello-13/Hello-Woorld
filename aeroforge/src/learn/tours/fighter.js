@@ -17,7 +17,7 @@ const EXTERIOR = [
 ];
 const NOZZLE = ['Nozzle transition duct & sidewalls', 'Nozzle convergent flaps', 'Nozzle divergent (vectoring) flaps', 'Nozzle external flaps'];
 const RIGHT_F119 = ['F119 variable inlet guide vanes', 'F119 fan', 'F119 HP compressor', 'F119 shafts & bearings', 'F119 annular combustor', 'F119 HP turbine', 'F119 LP turbine', 'F119 augmentor',
-  ...NOZZLE, 'F119 accessory gearbox', 'Power take-off shaft', 'Airframe-mounted accessory drive', 'Engine fuel pump & metering unit', 'FADEC engine control',
+  ...NOZZLE, 'F119 accessory gearbox', 'Power take-off shaft', 'Engine fuel pump & metering unit', 'FADEC engine control',
   'F119 harnesses & sensors', 'Ignition exciters & igniters'].map((n) => `${n} (right)`);
 
 export default [
@@ -44,7 +44,7 @@ export default [
     key: 'Electronic steering moves the beam in microseconds; a mechanically scanned dish needs seconds.',
     focus: ['Radome', 'AN/APG-77 AESA array', 'APG-77 array mount & coolant manifold', 'APG-77 receiver / exciter & power supply', 'Radar bulkhead', 'Forward avionics racks',
       'Common integrated processor (CIP 1)', 'Common integrated processor (CIP 2)', 'PAO cooling loop 1 (radar & CIPs)'],
-    mode: 'xray', explode: 0.3, view: { dir: [1, 0.35, 0.8] },
+    mode: 'xray', explode: 0.3, view: { dir: [1, 0.35, 0.8], fill: 0.55 },
   },
   {
     title: 'Caret inlets, S-ducts',
@@ -59,7 +59,7 @@ export default [
     body: 'Each F119-PW-100 is a twin-spool turbofan built for supercruise: variable guide vanes, three fan stages on one LP turbine stage, six compressor stages on one HP stage, spools turning opposite ways, and a gearbox for accessories.',
     key: 'Thrust ≈ ṁ (V_exit − V_flight): 116 kN dry and 156 kN with afterburner, from a 2,270 kg engine.',
     focus: RIGHT_F119,
-    mode: 'xray', explode: 0.8, view: { dir: [0.32, 0.34, 0.88], fill: 1.4 },
+    explode: 0.8, view: { dir: [0.32, 0.34, 0.88], fill: 0.72 },
   },
   {
     title: 'Thrust vectoring',

@@ -966,7 +966,7 @@ export function buildAirframe(ctx) {
     // composite front and intermediate spars with their caps, ribs with lightening holes, and a titanium rear spar whose
     // root lugs, like the other spars', carry the fin's bending into the boom
     const SPARS = [0.12, 0.26, 0.4, 0.54, 0.68], rear = [];
-    const cap = (f, w, h) => { const o = []; for (const s of [1, -1]) o.push(rectTube(secs.map((q) => V(X(q.le[0] - f * q.chord), q.le[1] + s * (naca00(f, q.t) * q.chord * 0.88 - h), q.le[2])), h * 2, w)); return o; };
+    const cap = (f, w, h) => { const o = []; for (const s of [1, -1]) o.push(rectTube(secs.map((q) => V(X(q.le[0] - f * q.chord), q.le[1] + s * (naca00(f, q.t) * q.chord * 0.88 - h), q.le[2])), w, h * 2)); return o; };
     for (const f of SPARS) (f === 0.68 ? rear : g).push(sparWeb(secs, f, f === 0.68 ? 0.022 : 0.012, 0.88, naca00), ...cap(f, 0.03, 0.005));
     for (const sec of secs) g.push(ribPlate(sec, 0.12, 0.68, 0.008, 0.86, naca00, SPARS));
     for (const f of SPARS) for (const s of [1, -1]) {

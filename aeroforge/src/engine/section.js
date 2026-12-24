@@ -110,6 +110,9 @@ export class SectionCut {
     this.enabled = on;
     this.planes.length = 0;
     if (on) this.planes.push(this.plane);
+    // the passes that draw the vehicle in a material of their own cut it too, or the missing half keeps its shading
+    clipMaterial(this.stage.ao?.normalMaterial, this.planes);
+    clipMaterial(this.stage.env?.showroom?.contact?.depthMat, this.planes);
     this.update();
   }
 

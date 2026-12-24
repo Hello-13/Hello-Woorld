@@ -941,7 +941,10 @@ async function start() {
     // parts sealed inside a whole, opaque vehicle are not drawn (by layer, so bounds and picking logic never notice)
     if (v.inside) {
       const seal = app.explode < 0.002 && (app.mode === 'studio' || app.mode === 'thermal' || app.mode === 'pressure') && !section.enabled && !app.selected && !app.isolated && !tour.active && !quiz.active;
-      if (seal !== v._sealed) { v._sealed = seal; for (const p of v.parts) { const all = v.inside.test(p.name); p.traverse((o) => { if (o.isMesh && (all || o.userData.inner)) o.layers.set(seal ? 31 : 0); }); } }
+      if (seal !== v._sealed) { v._sealed = seal; for (const p of v.parts) if (v.inside.test(p.name)) p.traverse((o) => { if (o.isMesh && !o.userData.inner) o.layers.set(seal ? 31 : 0); }); }
+      // the insides of the skins: also off in the see-through views of the whole aircraft, where they only add clutter
+      const lined = seal || (app.explode < 0.002 && SEE_THROUGH.has(app.mode));
+      if (lined !== v._lined) { v._lined = lined; for (const p of v.parts) p.traverse((o) => { if (o.userData.inner) { o.layers.set(lined ? 31 : 0); if (o.userData.edges) o.userData.edges.layers.set(lined ? 31 : 0); } }); }
     }
     if (callouts.setApart(!!v.apart && app.explode > 0.86 && !tour.active && !quiz.active && !film?.active && !app.orbit && !app.selected && !narrow())) calloutAcc = 1;
     if ((callouts.visible || callouts.apart) && (calloutAcc > 0.1 || stage.tween || stage.shifting)) {
