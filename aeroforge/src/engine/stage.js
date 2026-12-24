@@ -107,6 +107,14 @@ class SceneAOPass extends GTAOPass {
       if (o.userData.noAO || (m && !Array.isArray(m) && m.blending === THREE.AdditiveBlending)) o.visible = false;
     });
   }
+  /** Without the scene's background: a cube-map sky is drawn as a box round the camera, which the double-sided
+   *  override would turn into a wall in front of everything. */
+  renderOverride(...args) {
+    const bg = this.scene.background;
+    this.scene.background = null;
+    super.renderOverride(...args);
+    this.scene.background = bg;
+  }
   setSize(w, h) {
     const k = Math.min(this.resScale, Math.sqrt(this.maxPixels / Math.max(1, w * h)));
     super.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));

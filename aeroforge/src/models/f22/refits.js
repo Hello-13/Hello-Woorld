@@ -267,13 +267,13 @@ const RECIPES = [
 ];
 
 /** Parts some of whose lofts are wound inward (mirrored grids and sweeps that run aft). */
-const INSIDE_OUT = /^(Wing tank A-2|Engine mounts|Main gear (strut |inboard )?door|Nose gear doors|Air-refuelling lights|Air-data|Aft fuselage upper|F-1|Centre fuselage|A-[13])/;
+const INSIDE_OUT = /^(Pilot|Auxiliary power unit|Wing tank A-2|Engine mounts|Main gear (strut |inboard )?door|Nose gear doors|Air-refuelling lights|Air-data|Aft fuselage upper|F-1|Centre fuselage|A-[13])/;
 
 /** Rebuild every boxed unit of the finished aircraft. Returns how many blocks were replaced. */
 export function refitAll(parts) {
   let n = 0;
   for (const p of parts) {
-    if (INSIDE_OUT.test(p.name)) rightSideOut(p, { open: /^Wing tank/.test(p.name) });
+    if (INSIDE_OUT.test(p.name)) rightSideOut(p, { open: /^(Wing tank|Auxiliary power)/.test(p.name) });
     if (p.userData.part.skin) continue;
     const r = RECIPES.find(([re]) => re.test(p.name));
     const d = ROUND.find(([re]) => re.test(p.name));
