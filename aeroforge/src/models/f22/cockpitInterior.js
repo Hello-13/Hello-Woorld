@@ -175,7 +175,7 @@ export function buildInterior(ctx) {
         controlPanel(k, X(sb + len / 2), y0(sb + len / 2) + 0.001, s * 0.39, [0, 0, lean], len, 0.12, len > 0.14 ? [row, [...row].reverse().join('')] : [row]);
         sb += len;
       }
-      for (let i = 0; i < 3; i++) k.connector([X(5.3 + i * 0.3), 0.1, s * 0.325], 0.01, { rot: [0, s * HALF_PI, 0], cable: 0.02, wire: 'harness' });
+      for (const q of [5.12, 5.49, 5.91]) k.connector([X(q), 0.05, s * 0.325], 0.01, { rot: [0, s * HALF_PI, 0], cable: 0.02, wire: 'harness' });
     }));
   }
 

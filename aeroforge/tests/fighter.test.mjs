@@ -849,3 +849,14 @@ test('the inlet cowl closes at its corners and its lip matches the photographs',
   const area = (s) => { const q = L.ductSection(s); let a = 0; q.forEach(([z, y], i) => { const [w, v] = q[(i + 1) % q.length]; a += z * v - w * y; }); return Math.abs(a / 2); };
   for (let s = 6.4; s < 8.4; s += 0.2) assert.ok(area(s) > 0.48 && area(s) < 0.6, `duct area ${area(s).toFixed(3)} m² at s ${s.toFixed(1)}`);
 });
+
+test('no lit surface can write an undefined pixel, which bloom would spread across the frame', { skip: !three && 'three.js is not installed for node' }, async () => {
+  const { installShading } = await import('../src/engine/shading.js');
+  installShading();
+  // relief on a sliver with no measurable slope: every normalise in the bump code is guarded against a zero vector
+  const bump = three.ShaderChunk.bumpmap_pars_fragment;
+  assert.doesNotMatch(bump, /normalize\(\s*dFd[xy]/, 'position derivatives are normalised safely');
+  assert.match(bump, /dot\( bumped, bumped \) > 1e-12 \? normalize\( bumped \) : surf_norm/);
+  // and the last step before a sample is stored drops NaN and infinity (written so that a NaN fails the comparison)
+  assert.match(three.ShaderChunk.opaque_fragment, /if \( ! \( dot\( abs\( outgoingLight \), vec3\( 1\.0 \) \) < 1e8 \) \)/);
+});

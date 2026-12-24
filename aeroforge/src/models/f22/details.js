@@ -137,7 +137,7 @@ export function engineMounts(side, { sF, sA, y, zc, rCase, boomZ, keelZ, aft0, a
     const a = V(X(sF), y, side * (Math.abs(zc) + rCase + 0.004)), b = V(X(sF), y, side * boomZ), L = a.distanceTo(b);
     along(k, a, b, V(0, 1, 0), () => {
       k.box('machined', 0.014, 0.15, 0.07, [0.007, 0, 0], null, 0.003);
-      for (const s of [1, -1]) k.at(0.014, s * 0.034, 0, [0, 0, -s * 0.55], () => k.box('machined', 0.055, 0.012, 0.05, [0.012, s * 0.012, 0], null, 0.003));      // gussets
+      for (const s of [1, -1]) k.add('machined', plateXY([[0.013, s * 0.026], [0.05, s * 0.026], [0.05, s * 0.032], [0.02, s * 0.07], [0.013, s * 0.07]], [], 0.009, 0.0012));      // webs from the pad to the trunnion
       k.bolts('steel', [1, -1].flatMap((u) => [1, -1].map((v) => [0.014, u * 0.063, v * 0.022])), 0.0055, 'x');
       k.add('steel', turned([[0.012, 0], [0.012, 0.043], [0.022, 0.04], [0.034, 0.031], [L - 0.075, 0.027], [L - 0.07, 0.023], [L - 0.012, 0.023], [L - 0.01, 0.021], [L - 0.01, 0]], 40));
       k.add('chrome', turned([[L - 0.066, 0.023], [L - 0.062, 0.031], [L - 0.05, 0.0355], [L - 0.04, 0.0365], [L - 0.03, 0.0355], [L - 0.018, 0.031], [L - 0.014, 0.023]], 40));          // spherical ball
@@ -220,12 +220,14 @@ export function apuDucts(A, top) {
     if (a >= i1 - 0.012) for (const d of [0, T]) { const r = (s, z) => V(X(s), roof(s, z) - d, z); for (let j = 0; j < 4; j++) { const u = (s, j2) => zc + lerp(-hw(s), hw(s), j2 / 4); skin.quad(r(a, u(a, j)), r(a, u(a, j + 1)), r(b, u(b, j + 1)), r(b, u(b, j)), d ? dn : up); } }
   }
   { const z0 = zc - hw(sE), z1 = zc + hw(sE); for (const d of [0, T]) skin.quad(V(X(sE - d), yI, z0), V(X(sE - d), yI, z1), V(X(sE - d), roof(sE, z1), z1), V(X(sE - d), roof(sE, z0), z0), V(d ? 1 : -1, 0, 0)); }
-  { const s = i0 + 0.02, z0 = zc - hw(s), z1 = zc + hw(s); skin.quad(V(X(s), floor(s), z0), V(X(s), floor(s), z1), V(X(s), roof(s, z1), z1), V(X(s), roof(s, z0), z0), V(1, 0, 0)); }
+  { const s = i0 + 0.02, z0 = zc - hw(s), z1 = zc + hw(s); for (const d of [0, T]) skin.quad(V(X(s + d), floor(s), z0), V(X(s + d), floor(s), z1), V(X(s + d), roof(s, z1), z1), V(X(s + d), roof(s, z0), z0), V(d ? -1 : 1, 0, 0));
+    // the flange turns the corners and runs across the front of the mouth, so the scoop hangs from the skin on three sides
+    const f = 0.022, n = 6, za = z0 - f, zb = z1 + f; for (let j = 0; j < n; j++) { const u = lerp(za, zb, j / n), v = lerp(za, zb, (j + 1) / n); for (const [d, o] of [[0.002, up], [-0.002, dn]]) lip.quad(V(X(s - f), roof(s - f, u) + d, u), V(X(s - f), roof(s - f, v) + d, v), V(X(s + T), roof(s + T, v) + d, v), V(X(s + T), roof(s + T, u) + d, u), o); } }
   // hat stiffeners round the scoop
-  for (const s of [9.93, 10.02, 10.11, 10.2, 10.29]) {
+  for (const s of [9.96, 10.045, 10.13, 10.21, 10.29]) {
     const y0 = floor(s) - T, z0 = zc - hw(s), z1 = zc + hw(s);
     rib.bar(V(X(s), y0, z0), V(X(s), y0, z1), dn, 0.016, 0.009);
-    for (const [z, q] of [[z0, -1], [z1, 1]]) rib.bar(V(X(s), y0 - 0.008, z), V(X(s), roof(s, z) - 0.004, z), V(0, 0, q), 0.016, 0.009);
+    for (const [z, q] of [[z0, -1], [z1, 1]]) rib.bar(V(X(s), y0 - 0.008, z), V(X(s), Math.min(roof(s, z), roof(s, z + q * 0.012), roof(s, z + q * 0.024)) - 0.022, z), V(0, 0, q), 0.016, 0.009);
   }
   // exhaust: a collector cone off the turbine, a lobster-back elbow, then a flattened outlet rising to the diamond door
   const pts = [V(X(10.905), A.y, zc), V(X(10.945), A.y + 0.004, zc), V(X(10.992), A.y + 0.035, zc + 0.004), V(X(11.0), A.y + 0.09, zc + 0.012), V(X(10.955), A.y + 0.148, zc + 0.03), V(X(10.86), A.y + 0.178, zc + 0.06), V(X(10.75), A.y + 0.208, zc + 0.09)];
@@ -418,7 +420,7 @@ function spline(k, x, r, l) {
 export function twinPad(k, t, r, dz) {
   const pt = []; for (const [c, a0] of [[dz / 2, 0], [-dz / 2, Math.PI]]) for (let i = 0; i <= 14; i++) { const a = a0 - HP + (Math.PI * i) / 14; pt.push([c + r * Math.cos(a), r * Math.sin(a)]); }
   k.add('machined', plateYZ(pt, [], t, 0.003));
-  for (const c of [1, -1]) k.at(0, 0, (c * dz) / 2, () => { k.add('steel', turned([[t / 2, r * 0.72], [t / 2 + 0.004, r * 0.72], [t / 2 + 0.004, r * 0.6], [t / 2 + 0.001, r * 0.56], [t / 2 + 0.001, 0]], 36)); spline(k, t / 2 + 0.001, r * 0.2, 0.016); k.boltRing('steel', 6, r * 0.86, t / 2, 0.0036); k.boltRing('steel', 6, r * 0.86, -t / 2, 0.0036, -1); });
+  for (const c of [1, -1]) k.at(0, 0, (c * dz) / 2, () => { k.add('steel', turned([[t / 2, r * 0.72], [t / 2 + 0.004, r * 0.72], [t / 2 + 0.004, r * 0.6], [t / 2 + 0.001, r * 0.56], [t / 2 + 0.001, 0]], 36)); spline(k, t / 2 + 0.001, r * 0.2, 0.016); k.at(0, 0, 0, [Math.PI / 6, 0, 0], () => { k.boltRing('steel', 6, r * 0.86, t / 2, 0.0036); k.boltRing('steel', 6, r * 0.86, -t / 2, 0.0036, -1); }); });
   k.bolts('steel', [[t / 2, r * 0.8, 0], [t / 2, -r * 0.8, 0]], 0.004, 'x');
 }
 

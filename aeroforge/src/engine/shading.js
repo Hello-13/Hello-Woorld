@@ -13,6 +13,12 @@
 // white, far past anything tone mapping can show. Each sample is limited to HDR_LIMIT (keeping
 // its hue) before multisampling averages it, so one bright sample cannot dominate a pixel and
 // bloom does not turn a single glint into a flash. Emissive lights and lamps stay far below it.
+//
+// Undefined relief. three's bump mapping normalises the surface's change across the pixel. On a
+// sliver seen through a seam that change can be zero, and 0 / 0 makes the whole sample NaN, which
+// passes the clamp (every comparison with NaN is false), survives multisampling as an enormous
+// value and floods the frame through bloom. Such a sample keeps its unperturbed normal, and the
+// clamp drops any sample that is still not a number.
 
 import * as THREE from 'three';
 
@@ -61,7 +67,15 @@ export function installShading() {
     'material.clearcoatRoughness = specularAARoughness( material.clearcoatRoughness, specularAAKernel( clearcoatNormal ) );');
   patch('lights_physical_fragment', 'material.clearcoatRoughness += geometryRoughness;', '');
 
+  patch('bumpmap_pars_fragment', 'vec3 vSigmaX = normalize( dFdx( surf_pos.xyz ) );', 'vec3 vSigmaX = safeUnit( dFdx( surf_pos.xyz ) );');
+  patch('bumpmap_pars_fragment', 'vec3 vSigmaY = normalize( dFdy( surf_pos.xyz ) );', 'vec3 vSigmaY = safeUnit( dFdy( surf_pos.xyz ) );');
+  patch('bumpmap_pars_fragment', 'return normalize( abs( fDet ) * surf_norm - vGrad );',
+    'vec3 bumped = abs( fDet ) * surf_norm - vGrad;\n\t\treturn dot( bumped, bumped ) > 1e-12 ? normalize( bumped ) : surf_norm;');
+  patch('bumpmap_pars_fragment', 'vec3 perturbNormalArb(',
+    'vec3 safeUnit( const in vec3 v ) { float l = length( v ); return l > 0.0 ? v / l : vec3( 0.0 ); }\n\tvec3 perturbNormalArb(');
+
   patch('opaque_fragment',
     'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
-    /* glsl */`gl_FragColor = vec4( outgoingLight * min( 1.0, ${HDR_LIMIT.toFixed(1)} / max( max( outgoingLight.r, outgoingLight.g ), max( outgoingLight.b, 1e-4 ) ) ), diffuseColor.a );`);
+    /* glsl */`if ( ! ( dot( abs( outgoingLight ), vec3( 1.0 ) ) < 1e8 ) ) outgoingLight = vec3( 0.0 );
+gl_FragColor = vec4( outgoingLight * min( 1.0, ${HDR_LIMIT.toFixed(1)} / max( max( outgoingLight.r, outgoingLight.g ), max( outgoingLight.b, 1e-4 ) ) ), diffuseColor.a );`);
 }
